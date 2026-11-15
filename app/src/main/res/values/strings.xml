@@ -1,0 +1,19 @@
+<resources>
+    <item name="onboarding_title" type="id" />
+    <item name="onboarding_description" type="id" />
+    <item name="onboarding_art" type="id" />
+    <item name="onboarding_next" type="id" />
+    <item name="onboarding_back" type="id" />
+    <item name="onboarding_skip" type="id" />
+    <string name="app_name">VoiceSpace</string>
+    <string name="google_sign_in">Войти через Google</string>
+    <string name="telegram_sign_in">Войти через Telegram</string>
+    <string name="auth_unavailable_title">Вход ещё не подключён</string>
+    <string name="google_unavailable">Вход через Google ещё не настроен: нужны Client ID и настройки провайдера на сервере. Сейчас вход не выполняется.</string>
+    <string name="telegram_unavailable">Вход через Telegram ещё не настроен: нужны настройки Login в BotFather и Client ID на сервере. Сейчас вход не выполняется.</string>
+    <string name="ok">Понятно</string>
+    <item name="brand_name" type="id" />
+    <item name="provider_actions" type="id" />
+    <item name="google_sign_in" type="id" />
+    <item name="telegram_sign_in" type="id" />
+</resources>

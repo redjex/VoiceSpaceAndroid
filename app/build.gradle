@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def authSettings = new Properties()
+def authFile = rootProject.file('auth.properties')
+if (authFile.exists()) authFile.withInputStream { authSettings.load(it) }
+def authBase = authSettings.getProperty('AUTH_BASE_URL', '')
+def voiceAbi = providers.gradleProperty('voiceAbi').orNull
+if (voiceAbi != null && !(voiceAbi in ['arm64-v8a', 'x86_64'])) {
+    throw new GradleException('voiceAbi must be arm64-v8a or x86_64')
+}
+if (authBase && !(authBase ==~ /https:\/\/[A-Za-z0-9.:-]+/ || authBase == 'http://10.0.2.2:8787')) {
+    throw new GradleException('AUTH_BASE_URL must be an HTTPS origin or the debug emulator URL')
+}
+
+android {
+    buildFeatures { buildConfig true }
+    namespace 'com.voicespace.app'
+    compileSdk 36
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId 'com.voicespace.app'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        testInstrumentationRunner 'com.voicespace.app.DesignSmokeTest'
+        ndk { abiFilters.addAll(voiceAbi ? [voiceAbi] : ['arm64-v8a', 'x86_64']) }
+        buildConfigField 'String', 'AUTH_BASE_URL', '"' + authBase + '"'
+    }
+    buildTypes {
+        release {
+            // Never ship the emulator's HTTP endpoint in a release APK.
+            buildConfigField 'String', 'AUTH_BASE_URL', '"' + (authBase.startsWith('https://') ? authBase : '') + '"'
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.13.0'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+}

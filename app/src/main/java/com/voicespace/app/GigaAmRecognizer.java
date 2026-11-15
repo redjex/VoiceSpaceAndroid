@@ -1,0 +1,314 @@
+package com.voicespace.app;
+
+import ai.onnxruntime.NodeInfo;
+import ai.onnxruntime.OnnxJavaType;
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OnnxValue;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.TensorInfo;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * Offline CPU greedy RNNT for istupakov/gigaam-v3-onnx's original FP32 exports.
+ * Public contract: onnx-asr/models/gigaam.py and asr.py at
+ * a2fd7530c01a78727422e592bc67ab98d96a9697; HF v3_e2e_rnnt.yaml/vocab at
+ * 322c3b29492673eb7d0b434bfa9dfb8653e34d02. See GigaAmFrontend for MIT notice.
+ *
+ * Word spans are EMISSION estimates: first subword's encoder frame * 40 ms,
+ * through last subword's frame + 40 ms, clamped to the real chunk duration.
+ * They are not forced alignments or acoustic word boundaries; several words
+ * can share a frame. No uniform distribution of words or speaker assignment.
+ * Long inputs use independent <=20 s chunks, preferring the lowest-energy
+ * 100 ms region in the last 3 s. This is not VAD and never discards that audio.
+ * Context/state reset at chunk boundaries can damage words crossing a cut.
+ * Input must be finite normalized mono PCM at 16 kHz. A final <20 ms tail is
+ * zero-padded only for analysis, with timestamps clipped to the genuine input.
+ * Close/recognize are serialized. Interruption is checked between native calls;
+ * ORT cannot interrupt an already running encoder call with this interface.
+ */
+public final class GigaAmRecognizer implements AutoCloseable {
+    private static final int RATE = 16000, MAX_CHUNK = 20 * RATE, HIDDEN = 320;
+    private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
+    private final GigaAmFrontend frontend = new GigaAmFrontend();
+    private final String[] vocab = new String[1025];
+    private int blank = -1;
+    private OrtSession encoder, decoder, joint;
+    private boolean closed;
+
+    public GigaAmRecognizer(File modelDir) throws Exception {
+        try {
+            readVocabulary(required(modelDir, "v3_e2e_rnnt_vocab.txt"));
+            try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+                options.setIntraOpNumThreads(2);
+                options.setInterOpNumThreads(1);
+                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
+                // No accelerator/provider registration: use ORT CPU.
+                String encoderFile = new File(modelDir, "v3_e2e_rnnt_encoder.int8.onnx").isFile()
+                        ? "v3_e2e_rnnt_encoder.int8.onnx" : "v3_e2e_rnnt_encoder.onnx";
+                encoder = environment.createSession(required(modelDir, encoderFile).getAbsolutePath(), options);
+                decoder = environment.createSession(required(modelDir, "v3_e2e_rnnt_decoder.onnx").getAbsolutePath(), options);
+                joint = environment.createSession(required(modelDir, "v3_e2e_rnnt_joint.onnx").getAbsolutePath(), options);
+            }
+            requireNames(encoder, new String[]{"audio_signal", "length"}, new String[]{"encoded", "encoded_len"});
+            requireNames(decoder, new String[]{"x", "h.1", "c.1"}, new String[]{"dec", "h", "c"});
+            requireNames(joint, new String[]{"enc", "dec"}, new String[]{"joint"});
+        } catch (Exception error) {
+            try { close(); } catch (Exception cleanup) { error.addSuppressed(cleanup); }
+            throw error;
+        }
+    }
+
+    public synchronized List<RecordingStore.Segment> recognize(float[] mono16k, Consumer<String> progress) throws Exception {
+        if (closed) throw new IllegalStateException("GigaAM recognizer is closed");
+        if (mono16k == null) throw new IllegalArgumentException("Audio is null");
+        for (int i = 0; i < mono16k.length; i++) {
+            if ((i & 16383) == 0) checkCancelled();
+            if (!Float.isFinite(mono16k[i]) || Math.abs(mono16k[i]) > 1.001f)
+                throw new IllegalArgumentException("Expected finite normalized [-1,1] mono PCM at 16 kHz");
+        }
+        List<RecordingStore.Segment> result = new ArrayList<>();
+        for (int start = 0; start < mono16k.length;) {
+            checkCancelled();
+            int end = chooseEnd(mono16k, start);
+            if (progress != null) progress.accept("GigaAM: " + (start * 100L / mono16k.length) + "%");
+            // Conservative measured-signal guard only: below ~-100 dBFS RMS
+            // AND ~-90 dBFS peak. Not a speech detector, no synthetic transcript.
+            double square = 0; float peak = 0;
+            for (int i = start; i < end; i++) { square += mono16k[i] * (double) mono16k[i]; peak = Math.max(peak, Math.abs(mono16k[i])); }
+            if (square / (end - start) > 1e-10 || peak > 3.1623e-5f) {
+                int length = end - start;
+                float[] source = mono16k;
+                int offset = start;
+                if (length < GigaAmFrontend.WINDOW) {
+                    source = Arrays.copyOfRange(mono16k, start, start + GigaAmFrontend.WINDOW);
+                    offset = 0;
+                }
+                int analysisLength = Math.max(length, GigaAmFrontend.WINDOW);
+                float[] features = frontend.extract(source, offset, analysisLength);
+                decodeChunk(features, 1 + (analysisLength - 320) / 160, start, length, result);
+            }
+            start = end;
+        }
+        checkCancelled();
+        if (progress != null) progress.accept("GigaAM: 100%");
+        return result;
+    }
+
+    private void decodeChunk(float[] features, int frames, int sampleOffset, int samples,
+                             List<RecordingStore.Segment> output) throws Exception {
+        Map<String, OnnxTensor> inputs = new HashMap<>();
+        try (OnnxTensor audio = floats(features, 1, 64, frames);
+             OnnxTensor length = integer(encoder, "length", frames, 1)) {
+            inputs.put("audio_signal", audio); inputs.put("length", length);
+            checkCancelled();
+            try (OrtSession.Result encoded = encoder.run(inputs)) {
+                checkCancelled();
+                OnnxTensor encoding = tensor(encoded, "encoded");
+                long[] shape = encoding.getInfo().getShape();
+                if (shape.length != 3 || shape[0] != 1 || shape[1] != 768 || shape[2] < 1 || shape[2] > 501)
+                    throw new IllegalStateException("Unexpected GigaAM encoded shape " + Arrays.toString(shape));
+                int steps = (int) shape[2];
+                int validSteps = scalarInt(tensor(encoded, "encoded_len"));
+                if (validSteps < 0 || validSteps > steps) throw new IllegalStateException("Invalid encoded_len " + validSteps);
+                float[] values = flat(encoding);
+                Prediction prediction = predict(blank, new float[HIDDEN], new float[HIDDEN]);
+                List<Emission> emissions = new ArrayList<>();
+                float[] frame = new float[768];
+                for (int t = 0; t < validSteps; t++) {
+                    checkCancelled();
+                    for (int c = 0; c < frame.length; c++) frame[c] = values[c * steps + t];
+                    // Public adapter default: at most three nonblank tokens per frame.
+                    for (int emitted = 0; emitted < 3; emitted++) {
+                        int token = join(frame, prediction.dec);
+                        if (token == blank) break; // Keep prediction + recurrent state cached on blank.
+                        emissions.add(new Emission(vocab[token], t));
+                        // Commit h/c only on emission, and consume the emitted token.
+                        prediction = predict(token, prediction.h, prediction.c);
+                    }
+                }
+                words(emissions, sampleOffset, samples, output);
+            }
+        }
+    }
+
+    private Prediction predict(int token, float[] h, float[] c) throws Exception {
+        checkCancelled();
+        try (OnnxTensor x = integer(decoder, "x", token, 1, 1);
+             OnnxTensor ht = floats(h, 1, 1, HIDDEN);
+             OnnxTensor ct = floats(c, 1, 1, HIDDEN)) {
+            Map<String, OnnxTensor> inputs = new HashMap<>();
+            inputs.put("x", x); inputs.put("h.1", ht); inputs.put("c.1", ct);
+            try (OrtSession.Result result = decoder.run(inputs)) {
+                Prediction p = new Prediction();
+                p.dec = flat(tensor(result, "dec")); p.h = flat(tensor(result, "h")); p.c = flat(tensor(result, "c"));
+                if (p.dec.length != HIDDEN || p.h.length != HIDDEN || p.c.length != HIDDEN)
+                    throw new IllegalStateException("Unexpected GigaAM prediction dimensions");
+                return p;
+            }
+        }
+    }
+
+    private int join(float[] enc, float[] dec) throws Exception {
+        checkCancelled();
+        // Decoder dec is [1,1,320]; transpose to [1,320,1] leaves flattened data unchanged.
+        try (OnnxTensor et = floats(enc, 1, 768, 1); OnnxTensor dt = floats(dec, 1, HIDDEN, 1)) {
+            Map<String, OnnxTensor> inputs = new HashMap<>();
+            inputs.put("enc", et); inputs.put("dec", dt);
+            try (OrtSession.Result result = joint.run(inputs)) {
+                float[] logits = flat(tensor(result, "joint"));
+                if (logits.length != vocab.length) throw new IllegalStateException("Expected 1025 RNNT classes");
+                int best = 0;
+                for (int i = 0; i < logits.length; i++) {
+                    if (!Float.isFinite(logits[i])) throw new IllegalStateException("Nonfinite RNNT logits");
+                    if (logits[i] > logits[best]) best = i;
+                }
+                return best;
+            }
+        }
+    }
+
+    private static void words(List<Emission> emissions, int offset, int samples, List<RecordingStore.Segment> output) {
+        StringBuilder word = new StringBuilder();
+        int first = 0, last = 0;
+        for (Emission emission : emissions) {
+            String token = emission.token.replace('\u2581', ' ');
+            // Treat unknowns as the explicit replacement character, never an invented word.
+            if (token.equals("<unk>")) token = "\ufffd";
+            for (int i = 0; i < token.length(); i++) {
+                char ch = token.charAt(i);
+                if (Character.isWhitespace(ch)) {
+                    addWord(word, first, last, offset, samples, output);
+                } else {
+                    if (word.length() == 0) first = emission.frame;
+                    last = emission.frame;
+                    word.append(ch);
+                }
+            }
+        }
+        addWord(word, first, last, offset, samples, output);
+    }
+
+    private static void addWord(StringBuilder text, int first, int last, int offset, int samples,
+                                List<RecordingStore.Segment> output) {
+        if (text.length() == 0) return;
+        RecordingStore.Segment segment = new RecordingStore.Segment();
+        long start = Math.min(samples, first * 640L), end = Math.min(samples, (last + 1L) * 640);
+        segment.startMs = (offset + start) * 1000 / RATE;
+        segment.endMs = (offset + end) * 1000 / RATE;
+        segment.speaker = ""; segment.text = text.toString();
+        output.add(segment); text.setLength(0);
+    }
+
+    private static int chooseEnd(float[] audio, int start) throws InterruptedException {
+        if (audio.length - start <= MAX_CHUNK) return audio.length;
+        int limit = start + MAX_CHUNK;
+        int best = limit;
+        double minimum = Double.POSITIVE_INFINITY;
+        // 100 ms RMS windows every 10 ms; choose their midpoint as the cut.
+        // All candidate boundaries stay on the 10 ms frontend grid.
+        for (int p = limit - 3 * RATE; p <= limit - 1600; p += 160) {
+            checkCancelled();
+            double energy = 0;
+            for (int i = p; i < p + 1600; i++) energy += audio[i] * (double) audio[i];
+            if (energy <= minimum) { minimum = energy; best = p + 800; }
+        }
+        return best;
+    }
+
+    private void readVocabulary(File file) throws Exception {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            for (String line; (line = reader.readLine()) != null;) {
+                int split = line.lastIndexOf(' ');
+                if (split < 1) throw new IllegalArgumentException("Malformed GigaAM vocabulary line");
+                int id = Integer.parseInt(line.substring(split + 1));
+                if (id < 0 || id >= vocab.length || vocab[id] != null) throw new IllegalArgumentException("Invalid vocabulary id " + id);
+                vocab[id] = line.substring(0, split);
+                if (vocab[id].equals("<blk>")) blank = id;
+            }
+        }
+        for (String token : vocab) if (token == null) throw new IllegalArgumentException("Incomplete GigaAM vocabulary");
+        if (blank != 1024) throw new IllegalArgumentException("Not the v3 E2E RNNT vocabulary: expected <blk> 1024");
+    }
+
+    private static File required(File directory, String name) throws Exception {
+        File file = new File(directory, name);
+        if (!file.isFile() || file.length() == 0) throw new java.io.FileNotFoundException("Missing model file: " + file);
+        return file;
+    }
+
+    private static void requireNames(OrtSession session, String[] inputs, String[] outputs) {
+        if (!session.getInputNames().containsAll(Arrays.asList(inputs)) || !session.getOutputNames().containsAll(Arrays.asList(outputs)))
+            throw new IllegalArgumentException("Incompatible GigaAM graph inputs/outputs");
+    }
+
+    private OnnxTensor floats(float[] values, long... shape) throws Exception {
+        return OnnxTensor.createTensor(environment, FloatBuffer.wrap(values), shape);
+    }
+
+    private OnnxTensor integer(OrtSession session, String input, long value, long... shape) throws Exception {
+        NodeInfo node = session.getInputInfo().get(input);
+        if (node == null || !(node.getInfo() instanceof TensorInfo)) throw new IllegalArgumentException("Missing tensor input " + input);
+        OnnxJavaType type = ((TensorInfo) node.getInfo()).type;
+        if (type == OnnxJavaType.INT64) return OnnxTensor.createTensor(environment, LongBuffer.wrap(new long[]{value}), shape);
+        if (type == OnnxJavaType.INT32) return OnnxTensor.createTensor(environment, IntBuffer.wrap(new int[]{Math.toIntExact(value)}), shape);
+        throw new IllegalArgumentException("Expected integer input " + input + ", found " + type);
+    }
+
+    private static OnnxTensor tensor(OrtSession.Result result, String name) {
+        OnnxValue value = result.get(name).orElseThrow(() -> new IllegalStateException("Missing output " + name));
+        if (!(value instanceof OnnxTensor)) throw new IllegalStateException("Not a tensor: " + name);
+        return (OnnxTensor) value;
+    }
+
+    private static float[] flat(OnnxTensor tensor) {
+        if (tensor.getInfo().type != OnnxJavaType.FLOAT) throw new IllegalStateException("Expected FP32 tensor");
+        FloatBuffer buffer = tensor.getFloatBuffer();
+        float[] values = new float[buffer.remaining()]; buffer.get(values);
+        return values;
+    }
+
+    private static int scalarInt(OnnxTensor tensor) throws Exception {
+        Object value = tensor.getValue();
+        if (value instanceof int[] && ((int[]) value).length == 1) return ((int[]) value)[0];
+        if (value instanceof long[] && ((long[]) value).length == 1) return Math.toIntExact(((long[]) value)[0]);
+        throw new IllegalStateException("Expected integer length vector [1]");
+    }
+
+    private static void checkCancelled() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("GigaAM recognition cancelled");
+    }
+
+    @Override public synchronized void close() throws Exception {
+        if (closed) return;
+        closed = true;
+        Exception failure = null;
+        for (OrtSession session : new OrtSession[]{joint, decoder, encoder}) {
+            if (session != null) try { session.close(); } catch (Exception e) {
+                if (failure == null) failure = e; else failure.addSuppressed(e);
+            }
+        }
+        joint = null; decoder = null; encoder = null;
+        // OrtEnvironment is process-shared and deliberately not closed here.
+        if (failure != null) throw failure;
+    }
+
+    private static final class Prediction { float[] dec, h, c; }
+    private static final class Emission {
+        final String token; final int frame;
+        Emission(String token, int frame) { this.token = token; this.frame = frame; }
+    }
+}

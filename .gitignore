@@ -1,0 +1,9 @@
+.gradle/
+**/build/
+local.properties
+auth.properties
+server/node_modules/
+server/.env
+server/data/
+*.sqlite*
+hs_err_pid*.log

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#1D1D1D</color>
+    <style name="Theme.VoiceSpace" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">#BFC1C5</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="Theme.VoiceSpace.Workspace" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#D4E4FF</item>
+        <item name="colorOnPrimary">#102F50</item>
+        <item name="colorPrimaryContainer">#223C58</item>
+        <item name="colorOnPrimaryContainer">#D4E4FF</item>
+        <item name="colorSecondaryContainer">#292D33</item>
+        <item name="colorOnSecondaryContainer">#E3E5E9</item>
+        <item name="colorSurface">#111214</item>
+        <item name="colorOnSurface">#F1F1F3</item>
+        <item name="colorOnSurfaceVariant">#ADB2BC</item>
+        <item name="colorOutline">#41454D</item>
+        <item name="android:windowBackground">#111214</item>
+        <item name="android:statusBarColor">#111214</item>
+        <item name="android:navigationBarColor">#111214</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
