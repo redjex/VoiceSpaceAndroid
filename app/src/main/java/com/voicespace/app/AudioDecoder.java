@@ -84,7 +84,7 @@ final class AudioDecoder {
         }
         return output.result();
     }
-    private static final class Samples {
+    static final class Samples {
         private float[] values = new float[16000 * 30];
         private int size;
         private long frames;
@@ -96,20 +96,22 @@ final class AudioDecoder {
             if (channels < 1 || channels > 8 || rate < 8000 || rate > 192000) throw new IllegalArgumentException("Unsupported audio format");
             int bytes = encoding == AudioFormat.ENCODING_PCM_FLOAT ? 4 : encoding == AudioFormat.ENCODING_PCM_16BIT ? 2 : encoding == AudioFormat.ENCODING_PCM_8BIT ? 1 : 0;
             if (bytes == 0) throw new IllegalArgumentException("Unsupported PCM encoding");
-            if (sampleRate == 0) { sampleRate = rate; kernels = kernels(rate); }
+            if (pcm.remaining() % (channels * bytes) != 0) throw new IllegalArgumentException("Incomplete PCM frame");
+            if (sampleRate == 0) { sampleRate = rate; if (rate != 16000) kernels = kernels(rate); }
             if (sampleRate != rate) throw new IllegalArgumentException("Audio sample rate changed mid-stream");
             while (pcm.remaining() >= channels * bytes) {
                 float mono = 0;
                 for (int channel = 0; channel < channels; channel++) mono += encoding == AudioFormat.ENCODING_PCM_FLOAT ? pcm.getFloat()
                         : encoding == AudioFormat.ENCODING_PCM_16BIT ? pcm.getShort() / 32768f : ((pcm.get() & 255) - 128) / 128f;
+                if (!Float.isFinite(mono)) throw new IllegalArgumentException("Non-finite PCM sample");
                 mono = Math.max(-1, Math.min(1, mono / channels));
+                // Native recordings already have the model rate: preserve samples exactly.
+                if (rate == 16000) { add(mono); continue; }
                 ring[(int) (frames % ring.length)] = mono; frames++;
                 while (next + 16 < frames) emit();
             }
         }
         private void emit() {
-            if (size >= MAX_SAMPLES) throw new IllegalArgumentException("Transcription currently limited to 10 minutes");
-            if (size == values.length) values = Arrays.copyOf(values, Math.min(MAX_SAMPLES, values.length * 2));
             long center = (long) next;
             int phase = Math.min(1023, (int) ((next - center) * 1024));
             double value = 0;
@@ -117,7 +119,12 @@ final class AudioDecoder {
                 long frame = center + tap - 15;
                 if (frame >= 0 && frame < frames) value += ring[(int) (frame % ring.length)] * kernels[phase][tap];
             }
-            values[size++] = (float) Math.max(-1, Math.min(1, value)); next += sampleRate / 16000.0;
+            add((float) Math.max(-1, Math.min(1, value))); next += sampleRate / 16000.0;
+        }
+        private void add(float value) {
+            if (size >= MAX_SAMPLES) throw new IllegalArgumentException("Transcription currently limited to 10 minutes");
+            if (size == values.length) values = Arrays.copyOf(values, Math.min(MAX_SAMPLES, values.length * 2));
+            values[size++] = value;
         }
         private static float[][] kernels(int rate) {
             float[][] result = new float[1024][32];

@@ -31,6 +31,7 @@ public final class GigaAmFrontend {
     public static final int SAMPLE_RATE = 16000, WINDOW = 320, HOP = 160, MELS = 64;
     private final float[] window = new float[WINDOW];
     private final float[][] filters = new float[MELS][WINDOW / 2 + 1];
+    private final int[] firstBin = new int[MELS], endBin = new int[MELS];
     private final double[][] cos = new double[161][5], sin = new double[161][5];
 
     public GigaAmFrontend() {
@@ -40,11 +41,13 @@ public final class GigaAmFrontend {
         double maxMel = 2595 * Math.log10(1 + 8000.0 / 700);
         for (int i = 0; i < hz.length; i++) hz[i] = 700 * (Math.pow(10, maxMel * i / (MELS + 1) / 2595) - 1);
         for (int m = 0; m < MELS; m++) {
+            firstBin[m] = WINDOW / 2 + 1;
             for (int k = 0; k <= WINDOW / 2; k++) {
                 double f = k * (double) SAMPLE_RATE / WINDOW;
                 filters[m][k] = bfloat((float) Math.max(0, Math.min(
                         (f - hz[m]) / (hz[m + 1] - hz[m]),
                         (hz[m + 2] - f) / (hz[m + 2] - hz[m + 1]))));
+                if (filters[m][k] != 0) { firstBin[m] = Math.min(firstBin[m], k); endBin[m] = k + 1; }
             }
         }
         for (int k = 0; k < 161; k++) for (int r = 0; r < 5; r++) {
@@ -89,7 +92,7 @@ public final class GigaAmFrontend {
             }
             for (int m = 0; m < MELS; m++) {
                 float energy = 0;
-                for (int k = 0; k < power.length; k++) energy += power[k] * filters[m][k];
+                for (int k = firstBin[m]; k < endBin[m]; k++) energy += power[k] * filters[m][k];
                 result[m * frames + t] = (float) Math.log(Math.max(1e-9f, Math.min(1e9f, energy)));
             }
         }

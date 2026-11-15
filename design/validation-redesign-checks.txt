@@ -1,0 +1,103 @@
+PASS 01 Unicode title and transcript survive disk reload
+PASS 02 Segment timestamps and speaker identity survive reload
+PASS 03 Duration creation date status and speaker estimate persist
+PASS 04 Updating metadata replaces rather than duplicates a recording
+PASS 05 Library reload sorts newest recording first
+PASS 06 Missing audio does not leave a playable phantom row
+PASS 07 Damaged metadata does not hide valid recordings
+PASS 08 Invalid metadata ID cannot write outside recording directory
+PASS 09 Interrupted processing recovers saved audio without losing transcript
+PASS 10 Interrupted zero-duration processing becomes failed
+PASS 11 Empty library renders helpful heading and explanatory copy
+PASS 12 Empty surface renders predominantly light neutral pixels
+PASS 13 All dock actions have native button roles and keyboard focus
+PASS 14 All three dock controls have visible text labels
+PASS 15 Dock touch targets are at least 48dp and fully visible
+PASS 16 Record tap invokes exactly one recording callback
+PASS 17 Import tap invokes only import callback
+PASS 18 Busy disables record and import and rejects touch events
+PASS 19 Clearing busy restores record and import interaction
+PASS 20 Recording transition shows elapsed time and stop action
+PASS 21 Recording disables import and toolbar actions
+PASS 22 Capture ticks preserve control identity and keyboard focus
+PASS 23 Stopping recording restores import and hides recording panel
+PASS 24 Invalid elapsed time and amplitude render safely
+PASS 25 Installed models hide setup and removal restores it
+PASS 26 Download progress is live-announced and setup routes correctly
+PASS 27 Null rows are ignored and library count matches actual rows
+PASS 28 Library row opens its exact recording ID
+PASS 29 Mutated entry title and duration invalidate rendered library
+PASS 30 Blank title and missing date display honest fallbacks
+PASS 31 Distinct speakers derive from nonblank transcript content
+PASS 32 Transcript defaults to chronological ordering without mutating source
+PASS 33 Speaker tab groups speakers while retaining chronological segments
+PASS 34 Switching back to time restores chronology
+PASS 35 Transcript blocks align on a common editorial left edge
+PASS 36 Transcript body remains selectable and preserves full text
+PASS 37 Timestamp seek sends recording ID and exact millisecond offset
+PASS 38 Invalid segment interval clamps display and playback seek
+PASS 39 Playback state updates stop label and survives tab rebuild
+PASS 40 Back returns to existing library then reports unhandled
+PASS 41 Library dock exits transcript without external callback
+PASS 42 Record from transcript returns home before callback
+PASS 43 Missing transcript offers models without fabricated text
+PASS 44 Busy transcript disables recognition and speaker retry
+PASS 45 Recognition retry routes correct ID while retaining partial text
+PASS 46 No-speech result is explicit and recognition stays available
+PASS 47 At 200 percent font empty copy fits without clipping
+PASS 48 At 200 percent font dock remains visible and nonoverlapping
+PASS 49 At 200 percent font transcript wraps and tabs remain reachable
+PASS 50 At 200 percent font long titles and model progress wrap
+
+REDESIGN RESULT: 50/50 PASS; 0 FAIL
+PASS 01 Unicode title and transcript survive disk reload
+PASS 02 Segment timestamps and speaker identity survive reload
+PASS 03 Duration creation date status and speaker estimate persist
+PASS 04 Updating metadata replaces rather than duplicates a recording
+PASS 05 Library reload sorts newest recording first
+PASS 06 Missing audio does not leave a playable phantom row
+PASS 07 Damaged metadata does not hide valid recordings
+PASS 08 Invalid metadata ID cannot write outside recording directory
+PASS 09 Interrupted processing recovers saved audio without losing transcript
+PASS 10 Interrupted zero-duration processing becomes failed
+PASS 11 Empty library renders helpful heading and explanatory copy
+PASS 12 Empty surface renders predominantly light neutral pixels
+PASS 13 All dock actions have native button roles and keyboard focus
+PASS 14 All three dock controls have visible text labels
+PASS 15 Dock touch targets are at least 48dp and fully visible
+PASS 16 Record tap invokes exactly one recording callback
+PASS 17 Import tap invokes only import callback
+PASS 18 Busy disables record and import and rejects touch events
+PASS 19 Clearing busy restores record and import interaction
+PASS 20 Recording transition shows elapsed time and stop action
+PASS 21 Recording disables import and toolbar actions
+PASS 22 Capture ticks preserve control identity and keyboard focus
+PASS 23 Stopping recording restores import and hides recording panel
+PASS 24 Invalid elapsed time and amplitude render safely
+PASS 25 Installed models hide setup and removal restores it
+PASS 26 Download progress is live-announced and setup routes correctly
+PASS 27 Null rows are ignored and library count matches actual rows
+PASS 28 Library row opens its exact recording ID
+PASS 29 Mutated entry title and duration invalidate rendered library
+PASS 30 Blank title and missing date display honest fallbacks
+PASS 31 Distinct speakers derive from nonblank transcript content
+PASS 32 Transcript defaults to chronological ordering without mutating source
+PASS 33 Speaker tab groups speakers while retaining chronological segments
+PASS 34 Switching back to time restores chronology
+PASS 35 Transcript blocks align on a common editorial left edge
+PASS 36 Transcript body remains selectable and preserves full text
+PASS 37 Timestamp seek sends recording ID and exact millisecond offset
+PASS 38 Invalid segment interval clamps display and playback seek
+PASS 39 Playback state updates stop label and survives tab rebuild
+PASS 40 Back returns to existing library then reports unhandled
+PASS 41 Library dock exits transcript without external callback
+PASS 42 Record from transcript returns home before callback
+PASS 43 Missing transcript offers models without fabricated text
+PASS 44 Busy transcript disables recognition and speaker retry
+PASS 45 Recognition retry routes correct ID while retaining partial text
+PASS 46 No-speech result is explicit and recognition stays available
+PASS 47 At 200 percent font empty copy fits without clipping
+PASS 48 At 200 percent font dock remains visible and nonoverlapping
+PASS 49 At 200 percent font transcript wraps and tabs remain reachable
+PASS 50 At 200 percent font long titles and model progress wrap
+

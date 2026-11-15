@@ -2,6 +2,7 @@ package com.voicespace.app;
 
 import android.content.Context;
 import android.util.AtomicFile;
+import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -9,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -84,10 +86,16 @@ final class SpeechModels {
                 try {
                     transfer(spec, partial, (bytes, ignored) -> progress.update(base + bytes, total));
                     last = null; break;
-                } catch (IOException network) { last = network; }
+                } catch (IOException network) {
+                    last = network;
+                    // DNS failures are cached by Android. Immediate retries only repeat the
+                    // same failure (and can multiply the resolver's long timeout).
+                    Log.w("SpeechModels", "Download failed: " + spec[0] + ", attempt " + (attempt + 1), network);
+                    if (network instanceof UnknownHostException) break;
+                }
             }
             if (last != null) throw new IOException("Не удалось скачать «" + spec[0] + "». Проверьте интернет. "
-                    + "Скачанная часть сохранена — загрузку можно продолжить.\n" + last.getMessage(), last);
+                    + "Скачанная часть сохранена — загрузку можно продолжить.\n" + failureDetail(last), last);
             interrupted();
             if (partial.length() != expected || !spec[2].equals(hash(partial))) {
                 Files.deleteIfExists(partial.toPath());
@@ -104,6 +112,13 @@ final class SpeechModels {
             output.write(manifestStamp().getBytes(StandardCharsets.UTF_8));
             marker.finishWrite(output);
         } catch (Exception error) { if (output != null) marker.failWrite(output); throw error; }
+    }
+    private static String failureDetail(IOException error) {
+        if (error instanceof UnknownHostException)
+            return "Не удалось определить адрес сервера моделей (DNS). Проверьте DNS, VPN и подключение устройства. "
+                    + "В Android Emulator проверьте DNS эмулятора и перезапустите его с рабочим -dns-server.\n"
+                    + error.getMessage();
+        return error.getMessage();
     }
     private void transfer(String[] spec, File partial, Progress progress) throws Exception {
         long expected = Long.parseLong(spec[1]), offset = partial.length();

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,8 +38,9 @@ final class ModelDownloadChecks {
             wrongRange(root.resolve("wrong-range").toFile());
             wrongEndRange(root.resolve("wrong-end-range").toFile());
             forbidden(root.resolve("forbidden").toFile());
+            dnsFailure(root.resolve("dns-failure").toFile());
             return "PASS model downloads: HTTP 200/SHA/readiness, verified network skip, 206 Range resume, "
-                    + "ignored Range truncation, interrupted resume, corrupt-part removal, invalid Content-Range, HTTP 403; fake HTTP only.";
+                    + "ignored Range truncation, interrupted resume, corrupt-part removal, invalid Content-Range, HTTP 403, DNS diagnostics; fake HTTP only.";
         } finally {
             // Walk only the unique directory this invocation created; do not follow symbolic links.
             Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
@@ -193,6 +195,21 @@ final class ModelDownloadChecks {
             require(!connection.inputOpened, "403 body not opened");
         }
         connections.exhausted();
+    }
+    private static void dnsFailure(File directory) throws Exception {
+        int[] attempts = {0};
+        SpeechModels models = new SpeechModels(directory, new String[][] {spec(NAME, MODEL)}, url -> {
+            attempts[0]++;
+            throw new UnknownHostException("Unable to resolve host model-check.invalid");
+        });
+        seedPart(directory);
+        IOException failure = fails(models, new Progress(MODEL.length));
+        require(attempts[0] == 1, "DNS failure does not repeat cached resolution failure");
+        require(failure.getCause() instanceof UnknownHostException, "DNS cause retained");
+        require(failure.getMessage().contains("DNS"), "DNS failure gives actionable diagnostic");
+        require(!models.ready(), "DNS failure never marks models ready");
+        require(Arrays.equals(Files.readAllBytes(part(directory).toPath()), Arrays.copyOf(MODEL, PREFIX)),
+                "DNS failure preserves resumable prefix");
     }
     private static void wrongEndRange(File directory) throws Exception {
         String range = "bytes " + PREFIX + "-999/" + MODEL.length;

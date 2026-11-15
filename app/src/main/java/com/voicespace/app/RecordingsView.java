@@ -9,7 +9,6 @@ import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -24,6 +23,8 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Material Components workspace. Library components own shapes, states, ripples and tabs.
@@ -38,14 +39,14 @@ public final class RecordingsView extends LinearLayout {
         void playRecording(String id, long positionMs);
         void transcribe(String id);
         void models();
+        default void leaveTranscript() { }
     }
 
-    private static final int BG = 0xFF111214;
-    private static final int SURFACE = 0xFF191B20;
-    private static final int BORDER = 0xFF2B2E36;
-    private static final int ACCENT = 0xFFA9C7FF;
-    private static final int INK = 0xFFF4F4F5;
-    private static final int MUTED = 0xFFA4A6AD;
+    private static final int BG = 0xFFFFFFFF;
+    private static final int BORDER = 0xFFE6E7E9;
+    private static final int ACCENT = 0xFF202124;
+    private static final int INK = 0xFF151619;
+    private static final int MUTED = 0xFF656970;
     private final Actions actions;
     private final String displayName;
     private final Typeface regular;
@@ -62,18 +63,23 @@ public final class RecordingsView extends LinearLayout {
     private LinearLayout recordingPanel;
     private TextView count;
     private TextView timer;
-    private Button recordButton;
-    private Button importButton;
+    private MaterialButton recordButton;
+    private MaterialButton importButton;
+    private TextView recordLabel;
+    private TextView libraryContext;
     private MaterialToolbar homeToolbar;
     private LevelView level;
     private boolean busy, modelsReady;
     private boolean localMode;
-    private TextView modeBadge, modelTitle, modelDetail;
+    private TextView modelTitle, modelDetail;
+    private LinearLayout modelRow;
     private Button modelAction;
     private String modelStatus;
     public void setLocalMode(boolean value) {
         localMode = value;
-        if (modeBadge != null) modeBadge.setText(value ? "Локальная библиотека" : "Аудио и расшифровки");
+        if (libraryContext != null) libraryContext.setText(value ? "На этом устройстве" : displayName);
+        if (homeToolbar != null && homeToolbar.getMenu().size() > 1)
+            homeToolbar.getMenu().getItem(1).setTitle(value ? "О хранении записей" : "Аккаунт");
     }
     private boolean speakerMode;
     private Button playbackButton;
@@ -89,8 +95,8 @@ public final class RecordingsView extends LinearLayout {
 
     public void setBusy(boolean value) {
         busy = value;
-        if (recordButton != null) recordButton.setEnabled(!busy);
-        if (importButton != null) importButton.setEnabled(!busy && !isRecording);
+        if (recordButton != null && importButton != null) updateDock();
+        if (modelAction != null) modelAction.setEnabled(!value && !isRecording);
     }
     public void setModelsReady(boolean value) { modelsReady = value; updateModelCard(); }
 
@@ -99,8 +105,10 @@ public final class RecordingsView extends LinearLayout {
 
     private void updateModelCard() {
         if (modelTitle == null) return;
-        modelTitle.setText(modelsReady ? "Распознавание готово" : "Включите расшифровку");
-        modelDetail.setText(modelsReady ? "Русский язык · обработка на устройстве" : "Русская речь и спикеры · 353 МБ");
+        modelRow.setVisibility(modelsReady ? GONE : VISIBLE);
+        modelTitle.setText("Аудио → текст");
+        modelDetail.setText(blank(modelStatus) ? "Скачайте модели один раз, чтобы расшифровывать разговоры на устройстве" : modelStatus.trim());
+        modelDetail.setVisibility(modelsReady ? GONE : VISIBLE);
         modelAction.setText(modelsReady ? "Настроить" : "Загрузить");
         modelAction.setContentDescription((modelsReady ? "Настроить модели. " : "Загрузить модели. ")
                 + (modelStatus == null ? "" : modelStatus));
@@ -120,6 +128,34 @@ public final class RecordingsView extends LinearLayout {
         render(Collections.emptyList(), false, 0, 0);
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // The host may have shown a loading screen before attaching the workspace.
+        Context context = getContext();
+        while (context instanceof android.content.ContextWrapper && !(context instanceof android.app.Activity)) {
+            Context base = ((android.content.ContextWrapper) context).getBaseContext();
+            if (base == context) break;
+            context = base;
+        }
+        if (context instanceof android.app.Activity) {
+            android.view.Window window = ((android.app.Activity) context).getWindow();
+            window.setStatusBarColor(BG);
+            window.setNavigationBarColor(BG);
+            View decor = window.getDecorView();
+            int flags = decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(flags);
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) controller.setSystemBarsAppearance(
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        }
+    }
+
     /** Call on the UI thread. Amplitude is a real normalized microphone level, 0..1. */
     public void render(List<RecordingStore.Entry> entries, boolean recording, long elapsedMs, float amplitude) {
         lastEntries = entries == null ? Collections.emptyList() : new ArrayList<>(entries);
@@ -134,11 +170,8 @@ public final class RecordingsView extends LinearLayout {
         if (renderedRecording == null || renderedRecording != recording) {
             renderedRecording = recording;
             recordingPanel.setVisibility(recording ? VISIBLE : GONE);
-            recordButton.setText(recording ? "Остановить запись" : "Начать запись");
-            recordButton.setContentDescription(recording ? "Остановить и сохранить запись" : "Начать запись с микрофона");
-        recordButton.setEnabled(!busy);
-        importButton.setEnabled(!recording && !busy);
-            importButton.setAlpha(recording ? .45f : 1f);
+            updateDock();
+            if (modelAction != null) modelAction.setEnabled(!busy && !recording);
             if (homeToolbar != null) for (int i = 0; i < homeToolbar.getMenu().size(); i++)
                 homeToolbar.getMenu().getItem(i).setEnabled(!recording);
         }
@@ -150,6 +183,10 @@ public final class RecordingsView extends LinearLayout {
     }
 
     private void buildHome() {
+        if (transcriptVisible) {
+            actions.leaveTranscript();
+            playbackActive = false;
+        }
         removeAllViews();
         transcriptVisible = false;
         playbackButton = null;
@@ -159,87 +196,155 @@ public final class RecordingsView extends LinearLayout {
         homeToolbar = toolbar;
         toolbar.setTitle("VoiceSpace");
         toolbar.setTitleTextColor(INK);
-        android.graphics.drawable.Drawable mark = getContext().getDrawable(R.drawable.voice_mark);
-        android.graphics.Bitmap markBitmap = android.graphics.Bitmap.createBitmap(dp(28), dp(28), android.graphics.Bitmap.Config.ARGB_8888);
-        mark.setBounds(0, 0, markBitmap.getWidth(), markBitmap.getHeight());
-        mark.draw(new Canvas(markBitmap));
-        toolbar.setLogo(new android.graphics.drawable.BitmapDrawable(getResources(), markBitmap));
+        toolbar.setBackgroundColor(BG);
         toolbar.setContentInsetStartWithNavigation(dp(20));
         toolbar.setPadding(dp(8), 0, dp(8), 0);
         toolbar.getMenu().add("Модели").setOnMenuItemClickListener(item -> { actions.models(); return true; });
-        toolbar.getMenu().add("О приложении").setOnMenuItemClickListener(item -> { actions.signOut(); return true; });
-        addView(toolbar, new LayoutParams(-1, dp(64)));
+        toolbar.getMenu().add(localMode ? "О хранении записей" : "Аккаунт").setOnMenuItemClickListener(item -> { actions.signOut(); return true; });
+        toolbar.setMinimumHeight(dp(48));
+        addView(toolbar, new LayoutParams(-1, -2));
+        // Keep the native toolbar accessible while avoiding its oversized default title.
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            if (toolbar.getChildAt(i) instanceof TextView) {
+                TextView title = (TextView) toolbar.getChildAt(i);
+                title.setTextSize(16);
+                title.setTypeface(regular);
+            }
+        }
+        divider(this);
         ScrollView scroll = scroll();
         LinearLayout page = column();
-        page.setPadding(dp(24), dp(24), dp(24), dp(24));
+        page.setPadding(dp(24), dp(32), dp(24), dp(24));
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, 0, 1));
-        heading(page, "Мои записи", 34);
+        heading(page, "Мои записи", 28);
         gap(page, 8);
-        modeBadge = text(localMode ? "Локальная библиотека" : "Аудио и расшифровки", 14, MUTED, false);
-        page.addView(modeBadge);
-        gap(page, 28);
-        LinearLayout models = column();
-        models.setPadding(dp(20), dp(16), dp(20), dp(8));
-        modelTitle = text("", 15, INK, true);
-        models.addView(modelTitle);
-        gap(models, 6);
+        libraryContext = text(localMode ? "На этом устройстве" : displayName, 14, MUTED, false);
+        page.addView(libraryContext);
+        gap(page, 24);
+        LinearLayout models = new LinearLayout(getContext());
+        modelRow = models;
+        boolean largeText = getResources().getConfiguration().fontScale > 1.25f
+                || getResources().getConfiguration().screenWidthDp < 360;
+        models.setOrientation(largeText ? VERTICAL : HORIZONTAL);
+        models.setGravity(Gravity.CENTER_VERTICAL);
+        models.setPadding(dp(16), dp(12), dp(12), dp(12));
+        android.graphics.drawable.GradientDrawable modelSurface = new android.graphics.drawable.GradientDrawable();
+        modelSurface.setColor(0xFFF4F4F2);
+        modelSurface.setCornerRadius(dp(12));
+        models.setBackground(modelSurface);
+        LinearLayout modelCopy = column();
+        modelTitle = text("", 14, INK, true);
+        modelCopy.addView(modelTitle);
         modelDetail = text("", 13, MUTED, false);
-        models.addView(modelDetail);
+        modelDetail.setPadding(0, dp(4), 0, 0);
+        modelDetail.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        modelCopy.addView(modelDetail);
+        models.addView(modelCopy, largeText ? new LayoutParams(-1, -2) : new LayoutParams(0, -2, 1));
         modelAction = textButton("");
         modelAction.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         modelAction.setOnClickListener(v -> actions.models());
         models.addView(modelAction, new LayoutParams(-2, -2));
         updateModelCard();
-        MaterialCardView modelCard = card();
-        modelCard.addView(models);
-        page.addView(modelCard, new LayoutParams(-1, -2));
-        gap(page, 28);
+        page.addView(models, new LayoutParams(-1, -2));
+        gap(page, 16);
 
         recordingPanel = column();
-        recordingPanel.setPadding(dp(20), dp(20), dp(20), dp(20));
-        recordingPanel.setBackgroundColor(SURFACE);
-        recordingPanel.addView(text("●  Идёт запись", 14, 0xFFF1A9A9, true));
+        recordingPanel.setPadding(0, 0, 0, dp(24));
+        recordingPanel.addView(text("Идёт запись", 14, 0xFFAD342D, true));
         gap(recordingPanel, 12);
-        timer = text("00:00", 36, INK, true);
+        timer = text("00:00", 40, INK, false);
         timer.setFontFeatureSettings("tnum");
         recordingPanel.addView(timer);
         gap(recordingPanel, 16);
         level = new LevelView(getContext());
         recordingPanel.addView(level, new LayoutParams(-1, dp(24)));
-        gap(recordingPanel, 12);
-        recordingPanel.addView(text("Уровень микрофона · запись на устройстве", 12, MUTED, false));
+        gap(recordingPanel, 8);
+        recordingPanel.addView(text("Нажмите «Сохранить», чтобы завершить запись", 14, MUTED, false));
+        gap(recordingPanel, 8);
+        recordingPanel.addView(text("При выходе с экрана запись остановится. Запись — до 1 часа, расшифровка — до 10 минут", 13, MUTED, false));
         page.addView(recordingPanel, new LayoutParams(-1, -2));
 
-        count = text("", 12, MUTED, true);
+        count = text("", 12, MUTED, false);
         page.addView(count);
         gap(page, 12);
         list = column();
         page.addView(list, new LayoutParams(-1, -2));
 
-        LinearLayout footer = column();
-        footer.setPadding(dp(24), dp(12), dp(24), dp(16));
-        // At large font sizes use natural-height rows rather than cramped half-width labels.
-        boolean stacked = getResources().getConfiguration().fontScale > 1.25f
-                || getResources().getConfiguration().screenWidthDp < 360;
-        LinearLayout bottom = new LinearLayout(getContext());
-        bottom.setOrientation(stacked ? VERTICAL : HORIZONTAL);
-        bottom.setGravity(Gravity.CENTER_VERTICAL);
-        recordButton = button("Начать запись", true);
-        ((MaterialButton) recordButton).setIconResource(R.drawable.ic_mic);
-        recordButton.setOnClickListener(v -> actions.record());
-        bottom.addView(recordButton, stacked ? new LayoutParams(-1, -2) : new LayoutParams(0, -2, 1));
-        importButton = button("Импортировать аудио", false);
+        buildDock();
+    }
+
+    /** The same three destinations remain within reach in the library and transcript. */
+    private void buildDock() {
+        divider(this);
+        LinearLayout dock = new LinearLayout(getContext());
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(dp(24), dp(12), dp(24), dp(12));
+        MaterialButton library = dockButton(R.drawable.ic_dock_list, "Список записей", false);
+        library.setBackgroundTintList(ColorStateList.valueOf(transcriptVisible ? BG : 0xFFF2F3F5));
+        library.setOnClickListener(v -> render(lastEntries, isRecording, lastElapsed, lastAmplitude));
+        LinearLayout librarySlot = column();
+        librarySlot.setGravity(Gravity.CENTER);
+        librarySlot.addView(library, new LayoutParams(dp(48), dp(48)));
+        TextView libraryLabel = dockLabel("Записи");
+        libraryLabel.setOnClickListener(v -> { if (library.isEnabled()) library.performClick(); });
+        librarySlot.addView(libraryLabel);
+        dock.addView(librarySlot, new LayoutParams(0, -2, 1));
+
+        recordButton = dockButton(R.drawable.ic_mic, "Начать запись", true);
+        recordButton.setOnClickListener(v -> {
+            if (transcriptVisible) render(lastEntries, isRecording, lastElapsed, lastAmplitude);
+            actions.record();
+        });
+        LinearLayout recordSlot = column();
+        recordSlot.setGravity(Gravity.CENTER);
+        recordSlot.addView(recordButton, new LayoutParams(dp(56), dp(56)));
+        recordLabel = dockLabel("Записать");
+        recordLabel.setOnClickListener(v -> { if (recordButton.isEnabled()) recordButton.performClick(); });
+        recordSlot.addView(recordLabel);
+        dock.addView(recordSlot, new LayoutParams(0, -2, 1));
+
+        importButton = dockButton(R.drawable.ic_dock_import, "Импортировать аудио", false);
         importButton.setOnClickListener(v -> actions.importAudio());
-        LayoutParams importParams = stacked ? new LayoutParams(-1, -2) : new LayoutParams(0, -2, 1);
-        if (stacked) importParams.topMargin = dp(10); else importParams.leftMargin = dp(10);
-        bottom.addView(importButton, importParams);
-        footer.addView(bottom, new LayoutParams(-1, -2));
-        gap(footer, 10);
-        TextView privacy = text("Аудио остаётся на устройстве", 12, MUTED, false);
-        privacy.setGravity(Gravity.CENTER);
-        footer.addView(privacy, new LayoutParams(-1, -2));
-        addView(footer, new LayoutParams(-1, -2));
+        LinearLayout importSlot = column();
+        importSlot.setGravity(Gravity.CENTER);
+        importSlot.addView(importButton, new LayoutParams(dp(48), dp(48)));
+        TextView importLabel = dockLabel("Импорт");
+        importLabel.setOnClickListener(v -> { if (importButton.isEnabled()) importButton.performClick(); });
+        importSlot.addView(importLabel);
+        dock.addView(importSlot, new LayoutParams(0, -2, 1));
+        addView(dock, new LayoutParams(-1, -2));
+        updateDock();
+    }
+
+    private TextView dockLabel(String label) {
+        TextView view = text(label, 12, MUTED, false);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(0, dp(4), 0, 0);
+        view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    private MaterialButton dockButton(int icon, String description, boolean primary) {
+        MaterialButton control = (MaterialButton) button("", primary);
+        control.setContentDescription(description);
+        control.setIconResource(icon);
+        control.setIconSize(dp(24));
+        control.setIconPadding(0);
+        control.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        control.setPadding(0, 0, 0, 0);
+        control.setCornerRadius(dp(primary ? 32 : 16));
+        control.setStrokeWidth(0);
+        return control;
+    }
+
+    private void updateDock() {
+        recordButton.setIconResource(isRecording ? R.drawable.ic_dock_stop : R.drawable.ic_mic);
+        recordButton.setContentDescription(isRecording ? "Остановить запись" : "Начать запись");
+        if (recordLabel != null) recordLabel.setText(isRecording ? "Сохранить" : "Записать");
+        recordButton.setEnabled(!busy);
+        importButton.setEnabled(!isRecording && !busy);
+        importButton.setAlpha(isRecording || busy ? .45f : 1f);
     }
 
     private void populateList() {
@@ -247,47 +352,50 @@ public final class RecordingsView extends LinearLayout {
         int size = 0;
         for (RecordingStore.Entry entry : lastEntries) if (entry != null) size++;
         count.setText(size == 0 ? "" : "Все записи · " + size);
+        count.setVisibility(size == 0 ? GONE : VISIBLE);
         if (size == 0) {
             LinearLayout empty = column();
-            empty.setPadding(dp(12), dp(40), dp(12), dp(40));
-            empty.setGravity(Gravity.CENTER_HORIZONTAL);
-            ImageView mic = new ImageView(getContext());
-            mic.setImageResource(R.drawable.ic_mic);
-            mic.setImageTintList(ColorStateList.valueOf(MUTED));
-            mic.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            empty.addView(mic, new LayoutParams(dp(36), dp(36)));
-            gap(empty, 24);
-            TextView title = text("Пока нет записей", 22, INK, true);
-            title.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(32), 0, dp(40));
+            TextView title = text("Пока нет записей", 24, INK, false);
             empty.addView(title);
             gap(empty, 12);
-            TextView description = text("Запишите разговор\nили добавьте готовое аудио", 15, MUTED, false);
-            description.setGravity(Gravity.CENTER);
-            empty.addView(description);
+            empty.addView(text("Сохраните разговор, к которому захочется вернуться", 16, MUTED, false));
+            gap(empty, 24);
+            divider(empty);
+            gap(empty, 16);
+            empty.addView(text("Записать", 14, INK, true));
+            gap(empty, 4);
+            empty.addView(text("Начните с микрофона внизу экрана", 14, MUTED, false));
+            gap(empty, 20);
+            empty.addView(text("Импортировать аудио", 14, INK, true));
+            gap(empty, 4);
+            empty.addView(text("Выберите готовый файл — до 1 часа и 256 МБ", 14, MUTED, false));
             list.addView(empty, new LayoutParams(-1, -2));
             return;
         }
         for (RecordingStore.Entry entry : lastEntries) {
             if (entry == null) continue;
-            LinearLayout card = column();
-            card.setPadding(dp(18), dp(20), dp(18), dp(20));
-            card.addView(text(title(entry), 18, INK, true));
-            gap(card, 9);
+            LinearLayout row = column();
+            row.setPadding(0, dp(20), 0, dp(20));
+            row.addView(text(title(entry), 18, INK, true));
+            gap(row, 8);
             String metadata = time(entry.durationMs) + " · " + date(entry.createdAt);
-            card.addView(text(metadata, 13, MUTED, false));
-            gap(card, 12);
+            row.addView(text(metadata, 13, MUTED, false));
+            gap(row, 4);
             String status = status(entry);
             int speakers = actualSpeakerCount(entry);
             if (speakers > 0) status += " · Спикеров: ≈" + speakers;
-            card.addView(text(status, 12, hasText(entry) ? 0xFFD0D2D7 : MUTED, false));
-            MaterialCardView container = card();
-            container.setFocusable(true);
-            container.setClickable(true);
-            container.setContentDescription(title(entry) + ". " + metadata + ". " + status + ". Открыть запись");
-            container.setOnClickListener(v -> actions.openRecording(entry.id));
-            container.addView(card);
-            list.addView(container, new LayoutParams(-1, -2));
-            gap(list, 10);
+            row.addView(text(status, 12, MUTED, false));
+            row.setMinimumHeight(dp(48));
+            row.setFocusable(true);
+            row.setClickable(true);
+            android.util.TypedValue selectable = new android.util.TypedValue();
+            getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, selectable, true);
+            row.setBackgroundResource(selectable.resourceId);
+            row.setContentDescription(title(entry) + ". " + metadata + ". " + status + ". Открыть запись");
+            row.setOnClickListener(v -> { if (!isRecording && !busy) actions.openRecording(entry.id); });
+            list.addView(row, new LayoutParams(-1, -2));
+            divider(list);
         }
     }
 
@@ -300,18 +408,23 @@ public final class RecordingsView extends LinearLayout {
         if (entry == null) return;
         removeAllViews();
         transcriptVisible = true;
+        homeToolbar = null;
         ScrollView scroll = scroll();
         LinearLayout page = column();
-        page.setPadding(dp(24), dp(20), dp(24), dp(36));
+        page.setPadding(dp(24), dp(8), dp(24), dp(32));
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
-        addView(scroll, new LayoutParams(-1, -1));
-        Button back = textButton("←  Все записи");
+        addView(scroll, new LayoutParams(-1, 0, 1));
+        buildDock();
+        MaterialButton back = textButton("Все записи");
+        back.setIconResource(R.drawable.ic_back);
+        back.setIconTint(controlColors(INK));
+        back.setIconSize(dp(20));
         back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         back.setOnClickListener(v -> render(lastEntries, isRecording, lastElapsed, lastAmplitude));
         page.addView(back, new LayoutParams(-1, -2));
-        gap(page, 20);
+        gap(page, 16);
         heading(page, title(entry), 28);
-        gap(page, 10);
+        gap(page, 12);
         page.addView(text(date(entry.createdAt) + " · " + time(entry.durationMs), 14, MUTED, false));
         gap(page, 20);
         Button play = button(playbackActive ? "Остановить воспроизведение" : "Слушать запись", true);
@@ -319,7 +432,7 @@ public final class RecordingsView extends LinearLayout {
         play.setOnClickListener(v -> actions.playRecording(entry.id, 0));
         page.addView(play, new LayoutParams(-1, -2));
         gap(page, 28);
-        heading(page, "Расшифровка", 20);
+        heading(page, "Расшифровка", 16);
         int speakers = actualSpeakerCount(entry);
         if (speakers > 0) {
             gap(page, 8);
@@ -327,37 +440,39 @@ public final class RecordingsView extends LinearLayout {
         }
         if ("speaker_error".equals(entry.status)) {
             gap(page, 8);
-            page.addView(text("Речь распознана, но разделить спикеров не удалось.", 13, 0xFFF1A9A9, false));
+            page.addView(text("Не удалось разделить спикеров", 14, 0xFFB3261E, false));
             Button retry = button("Повторить распознавание", false);
             retry.setEnabled(!busy);
             retry.setOnClickListener(v -> actions.transcribe(entry.id));
             page.addView(retry, new LayoutParams(-1, -2));
         }
-        gap(page, 18);
+        gap(page, 16);
         if (!hasText(entry)) {
             LinearLayout notice = column();
-            notice.setPadding(dp(20), dp(22), dp(20), dp(22));
-            notice.addView(text("no_speech".equals(entry.status) ? "Речь не обнаружена" : "Текст пока недоступен", 18, INK, true));
-            gap(notice, 10);
-            notice.addView(text(modelsReady ? "GigaAM распознаёт русскую речь, Nemotron разделяет спикеров. Обработка выполняется на устройстве; первый запуск может занять несколько минут. Пока доступны записи до 10 минут."
-                    : "Скачайте GigaAM и Nemotron, чтобы распознавать русскую речь и разделять спикеров на устройстве. Компактные модели INT8 занимают ≈352 МБ.", 15, MUTED, false));
-            gap(notice, 14);
-            notice.addView(text("Статус: " + status(entry), 13, MUTED, false));
+            notice.setPadding(0, dp(20), 0, dp(24));
+            notice.addView(text("no_speech".equals(entry.status) ? "Речь не обнаружена" : "Текст пока недоступен", 16, INK, true));
+            gap(notice, 12);
+            notice.addView(text(modelsReady ? status(entry) : "Для расшифровки нужны модели", 14, MUTED, false));
+            gap(notice, 8);
+            notice.addView(text("Русская речь · записи до 10 минут", 13, MUTED, false));
             gap(notice, 20);
             Button configure = button("Настроить модели", false);
             configure.setOnClickListener(v -> actions.models());
             if (!modelsReady) notice.addView(configure, new LayoutParams(-1, -2));
-            gap(notice, 10);
+            gap(notice, 12);
             Button transcribe = button("Распознать", true);
             transcribe.setEnabled(!busy);
             transcribe.setOnClickListener(v -> actions.transcribe(entry.id));
             notice.addView(transcribe, new LayoutParams(-1, -2));
-            MaterialCardView noticeCard = card();
-            noticeCard.addView(notice);
-            page.addView(noticeCard, new LayoutParams(-1, -2));
+            divider(page);
+            page.addView(notice, new LayoutParams(-1, -2));
             return;
         }
         TabLayout tabs = new TabLayout(getContext());
+        tabs.setBackgroundColor(BG);
+        tabs.setTabTextColors(MUTED, INK);
+        tabs.setSelectedTabIndicatorColor(INK);
+        tabs.setSelectedTabIndicatorHeight(dp(2));
         tabs.setTabMode(getResources().getConfiguration().fontScale > 1.25f ? TabLayout.MODE_SCROLLABLE : TabLayout.MODE_FIXED);
         String[] labels = {"По времени", "По спикерам"};
         for (int index = 0; index < labels.length; index++) {
@@ -372,34 +487,51 @@ public final class RecordingsView extends LinearLayout {
             public void onTabReselected(TabLayout.Tab tab) { }
         });
         page.addView(tabs, new LayoutParams(-1, -2));
-        gap(page, 18);
-        List<RecordingStore.Segment> segments = new ArrayList<>(entry.segments);
-        if (speakerMode) segments.sort(java.util.Comparator.comparing((RecordingStore.Segment value) -> value.speaker)
+        gap(page, 16);
+        List<RecordingStore.Segment> segments = new ArrayList<>();
+        for (RecordingStore.Segment segment : entry.segments) {
+            if (segment != null && !blank(segment.text)) segments.add(segment);
+        }
+        segments.sort(java.util.Comparator.comparingLong(value -> value.startMs));
+        Map<String, Integer> speakerOrder = new LinkedHashMap<>();
+        for (RecordingStore.Segment segment : segments) {
+            String key = speakerKey(segment.speaker);
+            if (!speakerOrder.containsKey(key)) speakerOrder.put(key, speakerOrder.size());
+        }
+        if (speakerMode) segments.sort(java.util.Comparator.comparingInt(
+                (RecordingStore.Segment value) -> speakerOrder.get(speakerKey(value.speaker)))
                 .thenComparingLong(value -> value.startMs));
         for (RecordingStore.Segment segment : segments) {
-            if (segment == null || blank(segment.text)) continue;
+            LinearLayout messageRow = new LinearLayout(getContext());
+            messageRow.setGravity(Gravity.START);
+            MaterialCardView bubble = new MaterialCardView(getContext());
+            bubble.setRadius(0);
+            bubble.setCardElevation(0);
+            bubble.setStrokeWidth(0);
+            bubble.setCardBackgroundColor(BG);
             LinearLayout block = column();
-            block.setPadding(dp(16), dp(8), dp(16), dp(20));
+            block.setPadding(0, dp(16), 0, dp(20));
+            block.addView(text(speakerLabel(segment.speaker), 14, INK, true));
+            gap(block, 4);
             Button timestamp = textButton(time(segment.startMs) + "–" + time(Math.max(segment.startMs, segment.endMs)));
             timestamp.setTextSize(13);
             timestamp.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            timestamp.setPadding(0, dp(10), 0, dp(10));
-            timestamp.setTextColor(ACCENT);
+            timestamp.setPadding(0, dp(8), 0, dp(8));
+            timestamp.setTextColor(MUTED);
             timestamp.setFontFeatureSettings("tnum");
             timestamp.setContentDescription("Слушать фрагмент с " + time(segment.startMs));
             timestamp.setOnClickListener(v -> actions.playRecording(entry.id, Math.max(0, segment.startMs)));
             block.addView(timestamp, new LayoutParams(-1, -2));
-            gap(block, 10);
-            String speaker = speakerLabel(segment.speaker);
-            int[] colors = {0xFF9CCBEE, 0xFFB8D7BB, 0xFFE1CAA9, 0xFFC5BBE0};
-            block.addView(text(speaker, 14, colors[Math.floorMod(speaker.hashCode(), colors.length)], true));
-            gap(block, 8);
-            TextView body = text(segment.text.trim(), 17, INK, false);
-            body.setLineSpacing(dp(5), 1.12f);
+            gap(block, 4);
+            TextView body = text(segment.text.trim(), 16, INK, false);
+            body.setLineSpacing(dp(4), 1.15f);
             body.setTextIsSelectable(true);
             block.addView(body, new LayoutParams(-1, -2));
-            page.addView(block, new LayoutParams(-1, -2));
-            gap(page, 12);
+            bubble.addView(block, new android.widget.FrameLayout.LayoutParams(-1, -2));
+            LayoutParams bubbleParams = new LayoutParams(-1, -2);
+            messageRow.addView(bubble, bubbleParams);
+            page.addView(messageRow, new LayoutParams(-1, -2));
+            divider(page);
         }
     }
 
@@ -448,6 +580,10 @@ public final class RecordingsView extends LinearLayout {
             return "Спикер " + label.replaceAll("[^0-9]", "");
         }
         return label;
+    }
+
+    private static String speakerKey(String speaker) {
+        return blank(speaker) ? "" : speaker.trim();
     }
 
     private static String status(RecordingStore.Entry entry) {
@@ -505,7 +641,7 @@ public final class RecordingsView extends LinearLayout {
     }
 
     private void heading(LinearLayout parent, String value, float size) {
-        TextView heading = text(value, size, INK, true);
+        TextView heading = text(value, size, INK, false);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         parent.addView(heading, new LayoutParams(-1, -2));
     }
@@ -516,21 +652,41 @@ public final class RecordingsView extends LinearLayout {
                 : com.google.android.material.R.attr.materialButtonOutlinedStyle);
         button.setText(label);
         button.setAllCaps(false);
+        button.setTextSize(13);
+        button.setTypeface(regular);
         button.setGravity(Gravity.CENTER);
-        button.setMinHeight(dp(52));
-        button.setMinimumHeight(dp(52));
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-        button.setPadding(dp(16), dp(12), dp(16), dp(12));
+        button.setCornerRadius(dp(12));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setElevation(0);
+        button.setStateListAnimator(null);
+        button.setBackgroundTintList(ColorStateList.valueOf(primary ? INK : BG));
+        button.setTextColor(controlColors(primary ? BG : INK));
+        button.setIconTint(controlColors(primary ? BG : INK));
+        button.setIconSize(dp(16));
+        button.setIconPadding(dp(8));
+        button.setStrokeWidth(primary ? 0 : dp(1));
+        button.setStrokeColor(ColorStateList.valueOf(BORDER));
+        button.setRippleColor(ColorStateList.valueOf(primary ? 0x33FFFFFF : 0x14000000));
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
         return button;
     }
 
-    private MaterialCardView card() {
-        MaterialCardView card = new MaterialCardView(getContext());
-        card.setCardBackgroundColor(0xFF1C1E22);
-        card.setStrokeWidth(0);
-        card.setCardElevation(0);
-        return card;
+    private ColorStateList controlColors(int enabled) {
+        return new ColorStateList(new int[][] {
+                new int[] {-android.R.attr.state_enabled}, new int[] {}
+        }, new int[] {0xFF737373, enabled});
+    }
+
+    private void divider(LinearLayout parent) {
+        View line = new View(getContext());
+        line.setBackgroundColor(BORDER);
+        line.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(line, new LayoutParams(-1, dp(1)));
     }
 
     private MaterialButton textButton(String label) {
@@ -538,7 +694,19 @@ public final class RecordingsView extends LinearLayout {
                 androidx.appcompat.R.attr.borderlessButtonStyle);
         button.setText(label);
         button.setAllCaps(false);
+        button.setTextSize(13);
+        button.setTypeface(regular);
+        button.setTextColor(controlColors(ACCENT));
+        button.setBackgroundTintList(ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+        button.setRippleColor(ColorStateList.valueOf(0x14000000));
+        button.setCornerRadius(dp(12));
         button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
         return button;
     }
 

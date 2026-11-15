@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#1D1D1D</color>
+    <color name="background">#0A0A0A</color>
     <style name="Theme.VoiceSpace" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/background</item>
@@ -10,20 +10,27 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <style name="Theme.VoiceSpace.Workspace" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#D4E4FF</item>
-        <item name="colorOnPrimary">#102F50</item>
-        <item name="colorPrimaryContainer">#223C58</item>
-        <item name="colorOnPrimaryContainer">#D4E4FF</item>
-        <item name="colorSecondaryContainer">#292D33</item>
-        <item name="colorOnSecondaryContainer">#E3E5E9</item>
-        <item name="colorSurface">#111214</item>
-        <item name="colorOnSurface">#F1F1F3</item>
-        <item name="colorOnSurfaceVariant">#ADB2BC</item>
-        <item name="colorOutline">#41454D</item>
-        <item name="android:windowBackground">#111214</item>
-        <item name="android:statusBarColor">#111214</item>
-        <item name="android:navigationBarColor">#111214</item>
-        <item name="android:windowLightStatusBar">false</item>
+    <style name="Theme.VoiceSpace.Workspace.Base" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#151619</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#F1F2F3</item>
+        <item name="colorOnPrimaryContainer">#151619</item>
+        <item name="colorSecondary">#202124</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#F5F6F7</item>
+        <item name="colorOnSecondaryContainer">#202124</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#F5F6F7</item>
+        <item name="colorOnSurface">#151619</item>
+        <item name="colorOnSurfaceVariant">#656970</item>
+        <item name="colorOutline">#767A80</item>
+        <item name="colorOutlineVariant">#E6E7E9</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#202124</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
+    <style name="Theme.VoiceSpace.Workspace" parent="Theme.VoiceSpace.Workspace.Base" />
 </resources>

@@ -1,0 +1,54 @@
+Android redesign instrumentation evidence
+Source: validation-redesign-checks.txt
+Verified: 50 unique named scenarios; success=True
+
+01. PASS — Unicode title and transcript survive disk reload
+02. PASS — Segment timestamps and speaker identity survive reload
+03. PASS — Duration creation date status and speaker estimate persist
+04. PASS — Updating metadata replaces rather than duplicates a recording
+05. PASS — Library reload sorts newest recording first
+06. PASS — Missing audio does not leave a playable phantom row
+07. PASS — Damaged metadata does not hide valid recordings
+08. PASS — Invalid metadata ID cannot write outside recording directory
+09. PASS — Interrupted processing recovers saved audio without losing transcript
+10. PASS — Interrupted zero-duration processing becomes failed
+11. PASS — Empty library renders helpful heading and explanatory copy
+12. PASS — Empty surface renders predominantly light neutral pixels
+13. PASS — All dock actions have native button roles and keyboard focus
+14. PASS — All three dock controls have visible text labels
+15. PASS — Dock touch targets are at least 48dp and fully visible
+16. PASS — Record tap invokes exactly one recording callback
+17. PASS — Import tap invokes only import callback
+18. PASS — Busy disables record and import and rejects touch events
+19. PASS — Clearing busy restores record and import interaction
+20. PASS — Recording transition shows elapsed time and stop action
+21. PASS — Recording disables import and toolbar actions
+22. PASS — Capture ticks preserve control identity and keyboard focus
+23. PASS — Stopping recording restores import and hides recording panel
+24. PASS — Invalid elapsed time and amplitude render safely
+25. PASS — Installed models hide setup and removal restores it
+26. PASS — Download progress is live-announced and setup routes correctly
+27. PASS — Null rows are ignored and library count matches actual rows
+28. PASS — Library row opens its exact recording ID
+29. PASS — Mutated entry title and duration invalidate rendered library
+30. PASS — Blank title and missing date display honest fallbacks
+31. PASS — Distinct speakers derive from nonblank transcript content
+32. PASS — Transcript defaults to chronological ordering without mutating source
+33. PASS — Speaker tab groups speakers while retaining chronological segments
+34. PASS — Switching back to time restores chronology
+35. PASS — Transcript blocks align on a common editorial left edge
+36. PASS — Transcript body remains selectable and preserves full text
+37. PASS — Timestamp seek sends recording ID and exact millisecond offset
+38. PASS — Invalid segment interval clamps display and playback seek
+39. PASS — Playback state updates stop label and survives tab rebuild
+40. PASS — Back returns to existing library then reports unhandled
+41. PASS — Library dock exits transcript without external callback
+42. PASS — Record from transcript returns home before callback
+43. PASS — Missing transcript offers models without fabricated text
+44. PASS — Busy transcript disables recognition and speaker retry
+45. PASS — Recognition retry routes correct ID while retaining partial text
+46. PASS — No-speech result is explicit and recognition stays available
+47. PASS — At 200 percent font empty copy fits without clipping
+48. PASS — At 200 percent font dock remains visible and nonoverlapping
+49. PASS — At 200 percent font transcript wraps and tabs remain reachable
+50. PASS — At 200 percent font long titles and model progress wrap

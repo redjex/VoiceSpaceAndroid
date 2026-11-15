@@ -1,5 +1,10 @@
 # Onboarding references and assets
 
+> Historical design notes. The November 2026 workspace redesign preserves these
+> screens and source assets. Local transcription is now implemented as documented
+> in `../README.md`; statements below describing it as planned reflect the earlier
+> onboarding revision, not the current engine status.
+
 ## Bottom-anchored layout correction
 
 Actually downloaded and inspected three additional public Pinterest previews:

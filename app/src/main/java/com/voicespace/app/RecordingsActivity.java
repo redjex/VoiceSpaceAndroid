@@ -57,11 +57,12 @@ public final class RecordingsActivity extends Activity implements RecordingsView
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(0xFF111214);
-        getWindow().setNavigationBarColor(0xFF111214);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        getWindow().setStatusBarColor(0xFFFFFFFF);
+        getWindow().setNavigationBarColor(0xFFFFFFFF);
         TextView loading = new TextView(this);
         loading.setText("Открываем записи…"); loading.setGravity(android.view.Gravity.CENTER);
-        loading.setTextColor(0xFFAAAAAA); loading.setBackgroundColor(0xFF1D1D1D);
+        loading.setTextColor(0xFF656970); loading.setBackgroundColor(0xFFFFFFFF);
         setContentView(loading);
         if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
@@ -155,7 +156,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             store.save(saved);
             entries = store.list();
         } catch (Exception error) {
-            message("Сохранение прервано", "Аудиофайл оставлен на устройстве. Запись будет восстановлена при следующем открытии. Проверьте свободное место.");
+            message("Сохранение прервано", "Аудиофайл оставлен на устройстве. При следующем открытии приложение попробует восстановить запись. Проверьте свободное место.");
         } finally { recorder = null; active = null; render(); }
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -174,6 +175,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         super.onActivityResult(code, result, data);
         if (code != IMPORT || result != RESULT_OK || data == null || data.getData() == null || store == null) return;
         Uri uri = data.getData(); importing = true;
+        workspace.setBusy(true);
         worker.execute(() -> {
             RecordingStore.Entry entry = store.create("Импортированная запись", ".audio");
             try {
@@ -198,17 +200,20 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 } finally { metadata.release(); }
                 store.save(entry);
                 java.util.List<RecordingStore.Entry> updated = store.list();
-                handler.post(() -> { importing = false; entries = updated; if (!isDestroyed()) { render(); workspace.showTranscript(entry); } });
+                handler.post(() -> { importing = false; entries = updated; if (!isDestroyed()) { workspace.setBusy(false); render(); workspace.showTranscript(entry); } });
             } catch (Exception error) {
                 new File(entry.audioPath).delete();
-                handler.post(() -> { importing = false; if (!isDestroyed()) message("Не удалось импортировать аудио",
-                        "Выберите поддерживаемый аудиофайл длительностью до часа и размером до 256 МБ."); });
+                handler.post(() -> { importing = false; if (!isDestroyed()) {
+                    workspace.setBusy(false);
+                    message("Не удалось импортировать аудио",
+                        "Не удалось прочитать или сохранить файл. Проверьте доступ к файлу и свободное место. Ограничения импорта: до 1 часа и 256 МБ.");
+                } });
             }
         });
     }
     @Override public void signOut() {
         if (localMode) {
-            message("Локальный режим", "Сервер не используется. Записи хранятся только на этом устройстве, отдельно от аккаунтов. Удаление приложения удалит эти записи.");
+            message("Локальный режим", "Вход в аккаунт не требуется. Записи хранятся только на этом устройстве, отдельно от аккаунтов, и не отправляются на сервер. Интернет нужен для скачивания моделей. Удаление приложения удалит эти записи.");
             return;
         }
         if (working || importing) { message("Идёт обработка", "Дождитесь завершения или отмените текущую операцию."); return; }
@@ -222,6 +227,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         releasePlayer();
         for (RecordingStore.Entry entry : store.list()) if (entry.id.equals(id)) { workspace.showTranscript(entry); return; }
     }
+    @Override public void leaveTranscript() { releasePlayer(); }
     @Override public void playRecording(String id, long positionMs) {
         if (recorder != null) return;
         for (RecordingStore.Entry entry : store.list()) if (entry.id.equals(id)) {
@@ -229,13 +235,17 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             releasePlayer();
             try {
                 player = new android.media.MediaPlayer(); playingId = id;
+                player.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 player.setDataSource(entry.audioPath);
                 player.setOnPreparedListener(ready -> {
+                    if (ready != player) return;
                     ready.seekTo((int) Math.max(0, Math.min(positionMs, entry.durationMs)));
                     ready.start();
                     if (workspace != null) workspace.setPlayback(true);
                 });
-                player.setOnCompletionListener(done -> releasePlayer());
+                player.setOnCompletionListener(done -> { if (done == player) releasePlayer(); });
                 player.setOnErrorListener((failed, what, extra) -> {
                     releasePlayer(); message("Не удалось воспроизвести", "Формат аудио не поддерживается устройством."); return true;
                 });
@@ -276,7 +286,12 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     closeProgress();
                     if (!isDestroyed()) {
                         workspace.setBusy(false);
-                        message("Расшифровка не завершена", "Аудио сохранено. Попробуйте более короткую запись и закройте другие приложения. Моделям требуется много памяти; точность и скорость зависят от устройства.");
+                        entries = store.list();
+                        render();
+                        workspace.showTranscript(entry);
+                        message(cancelRequested ? "Расшифровка отменена" : "Расшифровка не завершена",
+                                cancelRequested ? "Аудио сохранено. Вы можете запустить расшифровку снова."
+                                        : "Аудио сохранено. Попробуйте более короткую запись и закройте другие приложения. Моделям требуется много памяти; точность и скорость зависят от устройства.");
                     }
                 });
             }
@@ -294,10 +309,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     .setPositiveButton("Закрыть", null).show(); return;
         }
         if (working || importing || recorder != null) return;
-        new MaterialAlertDialogBuilder(this).setTitle("Распознавание на устройстве")
-                .setMessage("Компактные GigaAM v3 и Nemotron-3: русская речь и разделение спикеров на устройстве.\n\n"
-                        + speechModels.storageSummary() + ".\nОсталось скачать: " + SpeechModels.mb(speechModels.remainingBytes())
-                        + ". Для работы оставляем ещё 101 МБ свободного места.\n\nЗагрузка с Hugging Face, с докачкой и проверкой SHA-256. Аудио не отправляется.\n\nЛицензии: MIT / OpenMDW-1.1.")
+        new MaterialAlertDialogBuilder(this).setTitle("Включить расшифровку")
+                .setMessage("Русская речь и спикеры — на устройстве. Аудио не отправляется.\n\n"
+                        + "Скачать: " + SpeechModels.mb(speechModels.remainingBytes())
+                        + ". Дополнительно нужно 101 МБ свободного места.\nЗагрузка с Hugging Face; прерванную можно продолжить.")
                 .setPositiveButton(speechModels.remainingBytes() < speechModels.totalBytes() ? "Продолжить загрузку" : "Скачать · " + SpeechModels.mb(speechModels.totalBytes()), (dialog, which) -> downloadModels())
                 .setNeutralButton("Лицензии", (dialog, which) -> showLicenses())
                 .setNegativeButton("Позже", null).show();
@@ -344,8 +359,8 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         content.setPadding(padding, padding, padding, padding);
         modelProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         modelProgress.setIndeterminate(true);
-        modelProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF9DC5FF));
-        modelProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFF9DC5FF));
+        modelProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF202124));
+        modelProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFF202124));
         content.addView(modelProgress, new android.widget.LinearLayout.LayoutParams(-1, Math.round(6 * getResources().getDisplayMetrics().density)));
         progressText = new TextView(this); progressText.setText(initial); progressText.setPadding(0, padding, 0, 0);
         content.addView(progressText);

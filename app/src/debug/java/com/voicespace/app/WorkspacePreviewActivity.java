@@ -27,6 +27,15 @@ public final class WorkspacePreviewActivity extends Activity {
             @Override public void models() { explain(); }
         });
         workspace.render(Collections.emptyList(), false, 0, 0);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            workspace.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
+        } else workspace.setFitsSystemWindows(true);
         setContentView(workspace);
     }
 }

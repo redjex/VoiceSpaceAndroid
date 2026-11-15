@@ -9,5 +9,8 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
+</style>
+    <style name="Theme.VoiceSpace.Workspace" parent="Theme.VoiceSpace.Workspace.Base">
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

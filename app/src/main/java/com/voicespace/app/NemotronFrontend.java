@@ -13,6 +13,7 @@ final class NemotronFrontend {
     static final int MELS = 128, HOP = 160, FFT = 512, WINDOW = 400;
     private final double[] window = new double[FFT];
     private final double[][] filters = new double[MELS][FFT / 2 + 1];
+    private final int[] firstBin = new int[MELS], endBin = new int[MELS];
 
     NemotronFrontend() {
         // torch.hann_window(400, periodic=False), centered in the FFT window.
@@ -23,12 +24,14 @@ final class NemotronFrontend {
         double maxMel = hzToMel(8000);
         for (int i = 0; i < edges.length; i++) edges[i] = melToHz(i * maxMel / (MELS + 1));
         for (int m = 0; m < MELS; m++) {
+            firstBin[m] = FFT / 2 + 1;
             double scale = 2 / (edges[m + 2] - edges[m]);
             for (int k = 0; k <= FFT / 2; k++) {
                 double hz = k * 16000.0 / FFT;
                 filters[m][k] = (float) (Math.max(0, Math.min(
                         (hz - edges[m]) / (edges[m + 1] - edges[m]),
                         (edges[m + 2] - hz) / (edges[m + 2] - edges[m + 1]))) * scale);
+                if (filters[m][k] != 0) { firstBin[m] = Math.min(firstBin[m], k); endBin[m] = k + 1; }
             }
         }
     }
@@ -66,7 +69,7 @@ final class NemotronFrontend {
             for (int k = 0; k < power.length; k++) power[k] = re[k] * re[k] + im[k] * im[k];
             for (int m = 0; m < MELS; m++) {
                 double sum = 0;
-                for (int k = 0; k < power.length; k++) sum += filters[m][k] * power[k];
+                for (int k = firstBin[m]; k < endBin[m]; k++) sum += filters[m][k] * power[k];
                 result[f * MELS + m] = (float) Math.log(sum + 0x1.0p-24);
             }
         }

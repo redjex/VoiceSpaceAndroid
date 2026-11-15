@@ -26,6 +26,20 @@ public final class DesignSmokeTest extends Instrumentation {
     @Override public void onStart() {
         Bundle output = new Bundle();
         try {
+            if ("true".equals(arguments.getString("speech_regression"))) {
+                output.putString("stream", SpeechPipelineChecks.run());
+                finish(Activity.RESULT_OK, output); return;
+            }
+            if ("true".equals(arguments.getString("redesign"))) {
+                RedesignChecks.Result result = RedesignChecks.run(this);
+                output.putString("stream", result.summary);
+                finish(result.failed == 0 ? Activity.RESULT_OK : Activity.RESULT_CANCELED, output);
+                return;
+            }
+            if ("true".equals(arguments.getString("playback"))) {
+                output.putString("stream", PlaybackChecks.run(this));
+                finish(Activity.RESULT_OK, output); return;
+            }
             if ("true".equals(arguments.getString("install_models"))) {
                 SpeechModels models = new SpeechModels(getTargetContext());
                 final long[] last = {-1};
@@ -43,13 +57,30 @@ public final class DesignSmokeTest extends Instrumentation {
             if ("true".equals(arguments.getString("engine_models"))) {
                 SpeechModels models = new SpeechModels(getTargetContext());
                 if (!models.ready()) throw new AssertionError("Models must be installed first");
-                String path = new File(getTargetContext().getExternalFilesDir(null), "two-synthetic-voices.wav").getAbsolutePath();
+                String path = arguments.getString("audio_path");
+                if (path == null) path = new File(getTargetContext().getExternalFilesDir(null), "podcast-clip.wav").getAbsolutePath();
+                if (!new File(path).isFile()) throw new AssertionError("Missing audio fixture: " + path + "; push a WAV or supply -e audio_path PATH");
                 RecordingStore.Entry entry = new RecordingStore.Entry(); entry.audioPath = path;
+                long started = SystemClock.elapsedRealtime();
                 TranscriptionPipeline.process(entry, models.directory, text -> {
                     Bundle update = new Bundle(); update.putString("stream", text + "\n"); sendStatus(0, update);
                 });
                 if (!"completed".equals(entry.status) || entry.segments.isEmpty()) throw new AssertionError("Pipeline state: " + entry.status);
-                StringBuilder result = new StringBuilder("PASS real compact Android inference; estimated speakers=" + entry.speakerCount + "\n");
+                double elapsed = (SystemClock.elapsedRealtime() - started) / 1000.0;
+                org.json.JSONArray rows = new org.json.JSONArray();
+                for (RecordingStore.Segment segment : entry.segments) {
+                    if (segment.startMs < 0 || segment.endMs <= segment.startMs) throw new AssertionError("Invalid segment timestamps");
+                    rows.put(new org.json.JSONObject().put("start", segment.startMs / 1000.0)
+                            .put("end", segment.endMs / 1000.0).put("speaker", String.valueOf(segment.speaker)).put("text", segment.text));
+                }
+                org.json.JSONObject report = new org.json.JSONObject().put("source", path).put("elapsed_seconds", elapsed)
+                        .put("speaker_count", entry.speakerCount).put("segments", rows)
+                        .put("quality_note", "Real local inference; accuracy requires a human reference; timestamps are emission estimates.");
+                File destination = new File(getTargetContext().getExternalFilesDir(null), "podcast-inference-report.json");
+                try (FileOutputStream stream = new FileOutputStream(destination)) {
+                    stream.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                StringBuilder result = new StringBuilder("PASS real compact Android inference; seconds=" + elapsed + "; estimated speakers=" + entry.speakerCount + "; report=" + destination + "\n");
                 for (RecordingStore.Segment segment : entry.segments) result.append(segment.startMs).append("–").append(segment.endMs)
                         .append(" [").append(segment.speaker).append("] ").append(segment.text).append('\n');
                 output.putString("stream", result.toString()); finish(Activity.RESULT_OK, output); return;
@@ -88,6 +119,7 @@ public final class DesignSmokeTest extends Instrumentation {
                 SystemClock.sleep(1200);
             }
             Activity activity = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                    .putExtra("show_login", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             if ("true".equals(arguments.getString("fallback"))) {
                 runOnMainSync(() -> {
