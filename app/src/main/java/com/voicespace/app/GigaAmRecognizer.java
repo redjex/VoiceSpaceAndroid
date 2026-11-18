@@ -45,8 +45,13 @@ public final class GigaAmRecognizer implements AutoCloseable {
     private static final int RATE = AsrBoundary.RATE, HIDDEN = 320;
     private final OrtEnvironment environment;
     private final int beamWidth;
+    interface FinalBeamSink {
+        // Half-open samples relative to recognize() input. Text -> best surviving prefix log mass.
+        void chunk(int start, int end, Map<String, Double> ranked) throws Exception;
+    }
+    private final FinalBeamSink finalBeam;
     private final GigaAmFrontend frontend = new GigaAmFrontend();
-    private final String[] vocab = new String[1025];
+    private final String[] vocab;
     private int blank = -1;
     private OrtSession encoder, decoder, joint;
     private boolean closed;
@@ -55,18 +60,30 @@ public final class GigaAmRecognizer implements AutoCloseable {
         this(modelDir, 1);
     }
 
-    /** Width 1 selects production greedy decoding; width 4 selects experimental prefix beam search. */
+    /** Test selector 0 opens the distinct E2E CTC graph. RNNT widths are 1 (default) and 4. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
-        if (beamWidth != 1 && beamWidth != 4) throw new IllegalArgumentException("Expected beamWidth 1 or 4");
+        this(modelDir, beamWidth, null);
+    }
+
+    GigaAmRecognizer(File modelDir, int beamWidth, FinalBeamSink finalBeam) throws Exception {
+        if (finalBeam != null && beamWidth != 4) throw new IllegalArgumentException("N-best requires width 4");
+        this.finalBeam = finalBeam;
+        if (beamWidth != 0 && beamWidth != 1 && beamWidth != 4) throw new IllegalArgumentException("Expected selector 0, 1 or 4");
         this.beamWidth = beamWidth;
+        vocab = new String[beamWidth == 0 ? 257 : 1025];
         environment = OrtEnvironment.getEnvironment();
         try {
-            readVocabulary(required(modelDir, "v3_e2e_rnnt_vocab.txt"));
+            readVocabulary(required(modelDir, beamWidth == 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(2);
                 options.setInterOpNumThreads(1);
                 options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
                 // No accelerator/provider registration: use ORT CPU.
+                if (beamWidth == 0) {
+                    encoder = environment.createSession(required(modelDir, "v3_e2e_ctc.int8.onnx").getAbsolutePath(), options);
+                    requireNames(encoder, new String[]{"features", "feature_lengths"}, new String[]{"log_probs"});
+                    return;
+                }
                 String encoderFile = new File(modelDir, "v3_e2e_rnnt_encoder.int8.onnx").isFile()
                         ? "v3_e2e_rnnt_encoder.int8.onnx" : "v3_e2e_rnnt_encoder.onnx";
                 encoder = environment.createSession(required(modelDir, encoderFile).getAbsolutePath(), options);
@@ -115,7 +132,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
                 int analysisLength = Math.max(length, GigaAmFrontend.WINDOW);
                 float[] features = frontend.extract(source, offset, analysisLength);
                 decodeChunk(features, 1 + (analysisLength - 320) / 160, start, length, result);
-            }
+            } else if (finalBeam != null) finalBeam.chunk(start, end, java.util.Collections.singletonMap("", 0.0));
             start = end;
             if (partial != null) partial.accept(new ArrayList<>(result));
         }
@@ -126,6 +143,33 @@ public final class GigaAmRecognizer implements AutoCloseable {
 
     private void decodeChunk(float[] features, int frames, int sampleOffset, int samples,
                              List<RecordingStore.Segment> output) throws Exception {
+        if (beamWidth == 0) {
+            try (OnnxTensor audio = floats(features, 1, 64, frames);
+                 OnnxTensor length = integer(encoder, "feature_lengths", frames, 1)) {
+                Map<String, OnnxTensor> feed = new HashMap<>();
+                feed.put("features", audio); feed.put("feature_lengths", length);
+                try (OrtSession.Result result = encoder.run(feed)) {
+                    OnnxTensor logp = tensor(result, "log_probs");
+                    long[] shape = logp.getInfo().getShape();
+                    if (shape.length != 3 || shape[0] != 1 || shape[1] < 1 || shape[1] > 501 || shape[2] != vocab.length)
+                        throw new IllegalStateException("Unexpected CTC output shape " + Arrays.toString(shape));
+                    float[] scores = flat(logp);
+                    List<Emission> emissions = new ArrayList<>();
+                    int previous = blank;
+                    for (int t = 0; t < shape[1]; t++) {
+                        int base = t * vocab.length, best = 0;
+                        for (int i = 0; i < vocab.length; i++) {
+                            if (!Float.isFinite(scores[base+i])) throw new IllegalStateException("Nonfinite CTC scores");
+                            if (scores[base+i] > scores[base+best]) best = i;
+                        }
+                        if (best != blank && best != previous) emissions.add(new Emission(vocab[best], t));
+                        previous = best; // A blank separates two emissions of the same token.
+                    }
+                    words(emissions, sampleOffset, samples, output);
+                }
+            }
+            return;
+        }
         Map<String, OnnxTensor> inputs = new HashMap<>();
         try (OnnxTensor audio = floats(features, 1, 64, frames);
              OnnxTensor length = integer(encoder, "length", frames, 1)) {
@@ -151,9 +195,20 @@ public final class GigaAmRecognizer implements AutoCloseable {
                         beam.step(t, p -> logits(frame, p.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f),
                                 (p, token) -> predict(token, p.h, p.c));
                     }
-                    for (Trace p = beam.best(); p != null; p = p.previous) emissions.add(new Emission(vocab[p.token], p.frame));
-                    java.util.Collections.reverse(emissions);
-                    words(emissions, sampleOffset, samples, output);
+                    Map<String, Double> ranked = finalBeam == null ? null : new LinkedHashMap<>();
+                    for (Hyp<Prediction> h : beam.active) {
+                        emissions.clear();
+                        for (Trace p = h.trace; p != null; p = p.previous) emissions.add(new Emission(vocab[p.token], p.frame));
+                        java.util.Collections.reverse(emissions);
+                        List<RecordingStore.Segment> dest = ranked == null ? output : new ArrayList<>();
+                        words(emissions, sampleOffset, samples, dest);
+                        if (ranked == null) break;
+                        if (ranked.isEmpty()) output.addAll(dest);
+                        java.util.StringJoiner text = new java.util.StringJoiner(" ");
+                        for (RecordingStore.Segment word : dest) text.add(word.text);
+                        ranked.putIfAbsent(text.toString(), h.mass);
+                    }
+                    if (finalBeam != null) finalBeam.chunk(sampleOffset, sampleOffset + samples, ranked);
                     return;
                 }
                 for (int t = 0; t < validSteps; t++) {
@@ -260,7 +315,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
             }
         }
         for (String token : vocab) if (token == null) throw new IllegalArgumentException("Incomplete GigaAM vocabulary");
-        if (blank != 1024) throw new IllegalArgumentException("Not the v3 E2E RNNT vocabulary: expected <blk> 1024");
+        if (blank != vocab.length - 1) throw new IllegalArgumentException("Expected final <blk> class in GigaAM vocabulary");
     }
 
     private static File required(File directory, String name) throws Exception {

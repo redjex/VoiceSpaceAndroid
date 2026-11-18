@@ -1,10 +1,18 @@
 """Build the joined OpenSTT evaluation fixture from already-cached archives only."""
 from pathlib import Path
+import argparse
 import csv, hashlib, io, json, re, tarfile, wave
 
 base = Path(__file__).resolve().parent
 cache = base / 'cache'
 out = base.parents[1] / 'build/beam-eval'
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--blind', action='store_true', help='Exclude the prior beam montage by ID and decoded PCM hash')
+blind = p.parse_args().blind
+if blind:
+    previous = [json.loads(line) for line in (out/'clips.jsonl').read_text('utf8').splitlines()]
+    assert len(previous) == 200
+    out = out.with_name('beam-blind')
 out.mkdir(parents=True, exist_ok=True)
 splits = ('asr_calls_2_val', 'public_youtube700_val')
 gap = 4000  # samples, 250 ms
@@ -24,11 +32,15 @@ for name, r in prior.items():
     assert sha(data) == r['sha256']
     used.add(sha(pcm(data)))
 groups = []
+excluded = set(prior)
+if blind:
+    excluded.update(r['id'] for r in previous)
+    used.update(r['pcm_sha256'] for r in previous)
 for split in splits:
     with (cache/(split+'.csv')).open(encoding='utf8') as f:
         rows = sorted(csv.reader(f), key=lambda r: (sha(r[0].encode()), r[0]))
     assert {r[0] for r in rows[:100]} == {p for p in prior if p.startswith(split+'/')}
-    candidates = [r for r in rows if r[0] not in prior][:150]
+    candidates = [r for r in rows if r[0] not in excluded][:150]
     wanted = {p for r in candidates for p in r[:2]}
     files = {}
     with tarfile.open(cache/(split+'.tar.gz'), 'r|gz') as archive:

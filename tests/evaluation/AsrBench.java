@@ -7,7 +7,7 @@ import javax.sound.sampled.*;
 /** ASR-only paired runner; times exclude model load, WAV I/O and scoring. */
 public class AsrBench {
     public static void main(String[] args) throws Exception {
-        try (var asr = new GigaAmRecognizer(new File(args[0]));
+        try (var asr = new GigaAmRecognizer(new File(args[0]), args.length > 3 ? Integer.parseInt(args[3]) : 1);
              var out = Files.newBufferedWriter(Path.of(args[2]))) {
             for (String name : Files.readAllLines(Path.of(args[1]))) {
                 try (var stream = AudioSystem.getAudioInputStream(new File(name))) {

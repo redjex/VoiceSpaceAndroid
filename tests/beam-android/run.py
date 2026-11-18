@@ -17,7 +17,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dir', type=Path, default=HERE.parents[1] / 'build/beam-eval')
     p.add_argument('--serial', default='emulator-5554')
+    p.add_argument('--widths', type=int, choices=(0, 1, 4), nargs='+', default=[1, 4])
     args = p.parse_args()
+    if len(set(args.widths)) != len(args.widths):
+        p.error('Duplicate width')
     audio, reference = args.dir / 'holdout.wav', args.dir / 'reference.txt'
     ref = tokens(reference.read_text('utf-8-sig'))
     if not ref:
@@ -28,6 +31,9 @@ def main():
     def call(*cmd, **kwargs):
         return subprocess.check_output([adb, '-s', args.serial, *cmd], **kwargs)
     pkg, remote = 'com.voicespace.app', 'cache/beam-eval'
+    def apk_hash(package):
+        apk = call('shell', 'pm', 'path', package).decode().splitlines()[0].removeprefix('package:')
+        return call('shell', 'sha256sum', apk).decode().split()[0]
     call('shell', 'run-as', pkg, 'mkdir', '-p', remote)
     audio_hash = hashlib.sha256(audio.read_bytes()).hexdigest()
     staging = f'/data/local/tmp/beam-{audio_hash}.wav'
@@ -39,8 +45,18 @@ def main():
     report = dict(audioSHA256=audio_hash,
                   referenceSHA256=hashlib.sha256(reference.read_bytes()).hexdigest(), audioSeconds=duration,
                   fingerprint=call('shell', 'getprop', 'ro.build.fingerprint').decode().strip(), referenceWords=len(ref), runs=[])
-    for width in (1, 4):
+    summary = args.dir / 'android-results.json'
+    if summary.exists():
+        saved = json.loads(summary.read_text('utf8'))
+        if any(report[k] != saved[k] for k in report if k != 'runs'):
+            raise ValueError('Existing measurements have different inputs or device')
+        report = saved
+    for width in args.widths:
+        if any(row['width'] == width for row in report['runs']):
+            print(f'Width {width} already measured; skipping', flush=True)
+            continue
         call('shell', 'am', 'force-stop', pkg)
+        call('shell', 'run-as', pkg, 'rm', '-f', f'{remote}/width-{width}.json')
         output = call('shell', 'am', 'instrument', '-w', '-r', '-e', 'width', str(width),
                       f'{pkg}.test/{pkg}.BeamImportCheck').decode('utf8')
         if 'INSTRUMENTATION_CODE: -1' not in output:
@@ -55,10 +71,12 @@ def main():
         elapsed = data['elapsedNs'] / 1e9
         row = dict(width=width, seconds=elapsed, rtf=elapsed/duration, substitutions=counts['S'], deletions=counts['D'],
                    insertions=counts['I'], edits=edits, werPct=100*edits/len(ref), speakerCount=data['speakerCount'],
-                   segments=len(data['segments']))
+                   segments=len(data['segments']), appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'))
         print(json.dumps(row), flush=True)
         report['runs'].append(row)
-    (args.dir / 'android-results.json').write_text(json.dumps(report, indent=2) + '\n', 'utf8')
+        temp = summary.with_suffix('.tmp')
+        temp.write_text(json.dumps(report, indent=2) + '\n', 'utf8')
+        temp.replace(summary)
 
 if __name__ == '__main__':
     main()
