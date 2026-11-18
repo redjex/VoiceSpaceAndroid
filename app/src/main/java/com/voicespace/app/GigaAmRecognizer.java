@@ -18,12 +18,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Offline CPU greedy RNNT for istupakov/gigaam-v3-onnx's original FP32 exports.
+ * Offline CPU RNNT for istupakov/gigaam-v3-onnx, greedy by default.
  * Public contract: onnx-asr/models/gigaam.py and asr.py at
  * a2fd7530c01a78727422e592bc67ab98d96a9697; HF v3_e2e_rnnt.yaml/vocab at
  * 322c3b29492673eb7d0b434bfa9dfb8653e34d02. See GigaAmFrontend for MIT notice.
@@ -42,7 +43,8 @@ import java.util.function.Consumer;
  */
 public final class GigaAmRecognizer implements AutoCloseable {
     private static final int RATE = AsrBoundary.RATE, HIDDEN = 320;
-    private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
+    private final OrtEnvironment environment;
+    private final int beamWidth;
     private final GigaAmFrontend frontend = new GigaAmFrontend();
     private final String[] vocab = new String[1025];
     private int blank = -1;
@@ -50,6 +52,14 @@ public final class GigaAmRecognizer implements AutoCloseable {
     private boolean closed;
 
     public GigaAmRecognizer(File modelDir) throws Exception {
+        this(modelDir, 1);
+    }
+
+    /** Width 1 selects production greedy decoding; width 4 selects experimental prefix beam search. */
+    public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
+        if (beamWidth != 1 && beamWidth != 4) throw new IllegalArgumentException("Expected beamWidth 1 or 4");
+        this.beamWidth = beamWidth;
+        environment = OrtEnvironment.getEnvironment();
         try {
             readVocabulary(required(modelDir, "v3_e2e_rnnt_vocab.txt"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
@@ -134,12 +144,24 @@ public final class GigaAmRecognizer implements AutoCloseable {
                 Prediction prediction = predict(blank, new float[HIDDEN], new float[HIDDEN]);
                 List<Emission> emissions = new ArrayList<>();
                 float[] frame = new float[768];
+                if (beamWidth == 4) {
+                    Beam<Prediction> beam = new Beam<>(prediction, beamWidth, blank);
+                    for (int t = 0; t < validSteps; t++) {
+                        for (int c = 0; c < frame.length; c++) frame[c] = values[c * steps + t];
+                        beam.step(t, p -> logits(frame, p.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f),
+                                (p, token) -> predict(token, p.h, p.c));
+                    }
+                    for (Trace p = beam.best(); p != null; p = p.previous) emissions.add(new Emission(vocab[p.token], p.frame));
+                    java.util.Collections.reverse(emissions);
+                    words(emissions, sampleOffset, samples, output);
+                    return;
+                }
                 for (int t = 0; t < validSteps; t++) {
                     checkCancelled();
                     for (int c = 0; c < frame.length; c++) frame[c] = values[c * steps + t];
                     // Public adapter default: at most three nonblank tokens per frame.
                     for (int emitted = 0; emitted < 3; emitted++) {
-                        int token = join(frame, prediction.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f);
+                        int token = argmax(logits(frame, prediction.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f));
                         if (token == blank) break; // Keep prediction + recurrent state cached on blank.
                         emissions.add(new Emission(vocab[token], t));
                         // Commit h/c only on emission, and consume the emitted token.
@@ -168,7 +190,13 @@ public final class GigaAmRecognizer implements AutoCloseable {
         }
     }
 
-    private int join(float[] enc, float[] dec, float blankBias) throws Exception {
+    private static int argmax(float[] logits) {
+        int best = 0;
+        for (int i = 1; i < logits.length; i++) if (logits[i] > logits[best]) best = i;
+        return best;
+    }
+
+    private float[] logits(float[] enc, float[] dec, float blankBias) throws Exception {
         checkCancelled();
         // Decoder dec is [1,1,320]; transpose to [1,320,1] leaves flattened data unchanged.
         try (OnnxTensor et = floats(enc, 1, 768, 1); OnnxTensor dt = floats(dec, 1, HIDDEN, 1)) {
@@ -177,15 +205,13 @@ public final class GigaAmRecognizer implements AutoCloseable {
             try (OrtSession.Result result = joint.run(inputs)) {
                 float[] logits = flat(tensor(result, "joint"));
                 if (logits.length != vocab.length) throw new IllegalStateException("Expected 1025 RNNT classes");
-                int best = 0;
                 // Modest preference for advancing the frame without emitting. On short
                 // clips this cost deletions, so keep the unbiased live-window decoder.
                 logits[blank] += blankBias;
                 for (int i = 0; i < logits.length; i++) {
                     if (!Float.isFinite(logits[i])) throw new IllegalStateException("Nonfinite RNNT logits");
-                    if (logits[i] > logits[best]) best = i;
                 }
-                return best;
+                return logits;
             }
         }
     }
@@ -297,6 +323,83 @@ public final class GigaAmRecognizer implements AutoCloseable {
         joint = null; decoder = null; encoder = null;
         // OrtEnvironment is process-shared and deliberately not closed here.
         if (failure != null) throw failure;
+    }
+
+    interface Joint<S> { float[] score(S state) throws Exception; }
+    interface Decoder<S> { S emit(S state, int token) throws Exception; }
+
+    static final class Trace {
+        final Trace previous;
+        final int token, frame;
+        Trace(Trace previous, int token, int frame) {
+            this.previous = previous; this.token = token; this.frame = frame;
+        }
+    }
+
+    private static final class Hyp<S> {
+        final String prefix; // One char per token ID, independent of vocabulary spelling.
+        S state;
+        double mass, viterbi;
+        Trace trace;
+        Hyp(String prefix, S state, double mass, double viterbi, Trace trace) {
+            this.prefix = prefix; this.state = state; this.mass = mass; this.viterbi = viterbi; this.trace = trace;
+        }
+    }
+
+    /** Time-synchronous prefix beam, pruned separately at each nonblank depth. */
+    static final class Beam<S> {
+        private final int width, blank;
+        private List<Hyp<S>> active = new ArrayList<>();
+        Beam(S initial, int width, int blank) {
+            this.width = width; this.blank = blank;
+            active.add(new Hyp<>("", initial, 0, 0, null));
+        }
+        Trace best() { return active.get(0).trace; }
+
+        private List<Hyp<S>> prune(List<Hyp<S>> paths) {
+            paths.sort((a, b) -> Double.compare(b.mass, a.mass));
+            return paths.subList(0, Math.min(width, paths.size()));
+        }
+
+        void step(int frame, Joint<S> joint, Decoder<S> decoder) throws Exception {
+            Map<String, Hyp<S>> finished = new LinkedHashMap<>();
+            for (int depth = 0; depth <= 3; depth++) {
+                List<Hyp<S>> children = new ArrayList<>();
+                for (Hyp<S> h : active) {
+                    float[] scores = joint.score(h.state);
+                    double max = scores[argmax(scores)], sum = 0;
+                    for (float score : scores) sum += Math.exp(score - max);
+                    double logSum = Math.log(sum);
+                    double advance = (scores[blank] - max) - logSum;
+                    double mass = h.mass + advance, viterbi = h.viterbi + advance;
+                    Hyp<S> old = finished.get(h.prefix);
+                    if (old == null) finished.put(h.prefix, new Hyp<>(h.prefix, h.state, mass, viterbi, h.trace));
+                    else {
+                        old.mass = Math.max(old.mass, mass) + Math.log1p(Math.exp(-Math.abs(old.mass - mass)));
+                        if (viterbi > old.viterbi) { old.viterbi = viterbi; old.trace = h.trace; }
+                    }
+                    if (depth == 3) continue; // Even at the cap, advancing requires a scored blank.
+                    int[] top = new int[Math.min(width, scores.length - 1)];
+                    Arrays.fill(top, -1);
+                    for (int id = 0; id < scores.length; id++) {
+                        if (id == blank) continue;
+                        for (int i = 0; i < top.length; i++) if (top[i] < 0 || scores[id] > scores[top[i]]) {
+                            System.arraycopy(top, i, top, i + 1, top.length - i - 1);
+                            top[i] = id; break;
+                        }
+                    }
+                    for (int id : top) {
+                        double emit = (scores[id] - max) - logSum;
+                        children.add(new Hyp<>(h.prefix + (char) id, h.state, h.mass + emit, h.viterbi + emit,
+                                new Trace(h.trace, id, frame)));
+                    }
+                }
+                active = prune(children);
+                // Delay decoder calls until after pruning; blanks never change predictor state.
+                for (Hyp<S> h : active) h.state = decoder.emit(h.state, h.trace.token);
+            }
+            active = prune(new ArrayList<>(finished.values()));
+        }
     }
 
     private static final class Prediction { float[] dec, h, c; }

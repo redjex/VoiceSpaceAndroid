@@ -12,18 +12,23 @@ final class TranscriptionPipeline {
     }
     static void process(android.content.Context context, RecordingStore.Entry entry, File models, Consumer<String> progress,
             Consumer<List<RecordingStore.Segment>> partial) throws Exception {
+        process(context, entry, models, progress, partial, GigaAmRecognizer::new);
+    }
+    interface RecognizerFactory { GigaAmRecognizer open(File models) throws Exception; }
+    static void process(android.content.Context context, RecordingStore.Entry entry, File models, Consumer<String> progress,
+            Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         progress.accept(context.getString(R.string.op_reading_audio));
         try (PcmChunks scratch = new PcmChunks(context.getCacheDir())) {
             AudioDecoder.decode(entry.audioPath, scratch.file);
-            processDecoded(context, entry, models, scratch.file, progress, partial);
+            processDecoded(context, entry, models, scratch.file, progress, partial, factory);
         }
     }
 
     private static void processDecoded(android.content.Context context, RecordingStore.Entry entry, File models, File audio,
-            Consumer<String> progress, Consumer<List<RecordingStore.Segment>> partial) throws Exception {
+            Consumer<String> progress, Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         List<RecordingStore.Segment> words = new ArrayList<>();
         progress.accept(context.getString(R.string.op_recognizing_russian));
-        try (GigaAmRecognizer recognizer = new GigaAmRecognizer(models)) {
+        try (GigaAmRecognizer recognizer = factory.open(models)) {
             PcmChunks.forEach(audio, (chunk, offset, total) -> {
                 List<RecordingStore.Segment> recognized = recognizer.recognize(chunk, null);
                 long shiftMs = offset * 1000 / AsrBoundary.RATE;

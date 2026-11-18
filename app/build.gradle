@@ -32,6 +32,9 @@ android {
     if (providers.gradleProperty('manualLiveCheck').orNull == 'true') {
         sourceSets.androidTest.java.srcDir(rootProject.file('tests/live/java'))
         defaultConfig.testInstrumentationRunner 'com.voicespace.app.LiveRecordingCheck'
+    } else if (providers.gradleProperty('manualBeamCheck').orNull == 'true') {
+        sourceSets.androidTest.java.srcDir(rootProject.file('tests/beam-android/java'))
+        defaultConfig.testInstrumentationRunner 'com.voicespace.app.BeamImportCheck'
     }
 
     compileOptions {
