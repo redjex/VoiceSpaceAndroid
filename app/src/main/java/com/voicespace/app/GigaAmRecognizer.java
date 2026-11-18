@@ -63,7 +63,9 @@ public final class GigaAmRecognizer implements AutoCloseable {
         this(modelDir, 1);
     }
 
-    /** CTC selectors: 0 greedy, -1 prefix beam, -2 prefix beam with ru-ctc.lm. */
+    boolean pauseAware() { return beamWidth == -3; }
+
+    /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 same LM with pause cuts. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
         this(modelDir, beamWidth, null);
     }
@@ -71,13 +73,13 @@ public final class GigaAmRecognizer implements AutoCloseable {
     GigaAmRecognizer(File modelDir, int beamWidth, FinalBeamSink finalBeam) throws Exception {
         if (finalBeam != null && beamWidth != 4) throw new IllegalArgumentException("N-best requires width 4");
         this.finalBeam = finalBeam;
-        if (beamWidth < -2 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -2,-1,0,1 or 4");
+        if (beamWidth < -3 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -3,-2,-1,0,1 or 4");
         this.beamWidth = beamWidth;
         vocab = new String[beamWidth <= 0 ? 257 : 1025];
         environment = OrtEnvironment.getEnvironment();
         try {
             readVocabulary(required(modelDir, beamWidth <= 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
-            if (beamWidth == -2) ctcLM = new CharLM(required(modelDir, "ru-ctc.lm"));
+            if (beamWidth <= -2) ctcLM = new CharLM(required(modelDir, "ru-ctc.lm"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(2);
                 options.setInterOpNumThreads(1);
@@ -119,7 +121,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
         List<RecordingStore.Segment> result = new ArrayList<>();
         for (int start = 0; start < mono16k.length;) {
             checkCancelled();
-            int end = AsrBoundary.offlineEnd(mono16k, start);
+            int end = pauseAware() ? AsrBoundary.pauseEnd(mono16k, start) : AsrBoundary.offlineEnd(mono16k, start);
             if (progress != null) progress.accept("GigaAM: " + (start * 100L / mono16k.length) + "%");
             // Conservative measured-signal guard only: below ~-100 dBFS RMS
             // AND ~-90 dBFS peak. Not a speech detector, no synthetic transcript.

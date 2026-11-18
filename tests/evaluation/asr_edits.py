@@ -6,7 +6,7 @@ import hashlib,json,re,sys,wave
 
 def tokens(text): return re.findall(r'[^\W_]+',text.lower().replace('ё','е'))
 
-def align(a,b):
+def align(a,b, *, positions=False):
     rows=[list(range(len(b)+1))]
     for i,x in enumerate(a,1):
         row=[i]; prev=rows[-1]
@@ -16,11 +16,11 @@ def align(a,b):
     while i or j:
         v=rows[i][j]
         if i and j and rows[i-1][j-1]+(a[i-1]!=b[j-1])==v:
-            if a[i-1]!=b[j-1]: edits.append(('S',a[i-1],b[j-1]))
+            if a[i-1]!=b[j-1]: edits.append(('S',a[i-1],b[j-1],i-1))
             i-=1; j-=1
-        elif i and rows[i-1][j]+1==v: i-=1; edits.append(('D',a[i],''))
-        else: j-=1; edits.append(('I','',b[j]))
-    return edits[::-1]
+        elif i and rows[i-1][j]+1==v: i-=1; edits.append(('D',a[i],'',i))
+        else: j-=1; edits.append(('I','',b[j],max(0,i-1)))
+    return [e if positions else e[:3] for e in reversed(edits)]
 
 def score(tag):
     groups=defaultdict(Counter); details=[]

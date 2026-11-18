@@ -1,5 +1,28 @@
 # Android greedy vs. beam import check
 
+## Fifth holdout: pause-aware chunking
+
+The pause-aware selector (`-3`) made **14 more errors** than fixed chunking (`-2`), while saving 2.57 s per full Android import on average. Both domains regressed. Keep `-2` for accuracy.
+
+| Selector | Overall WER | Calls WER | YouTube WER | Sub / del / ins | Pair 1 (s) | Reversed pair (s) | Mean (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `-2` fixed | 16.42% | 21.61% | 11.53% | 118 / 45 / 22 | 70.457 | 69.090 | 69.774 |
+| `-3` pause-aware | 17.66% | 22.71% | 12.91% | 124 / 54 / 21 | 67.592 | 66.818 | 67.205 |
+
+`-3` added six call errors and eight YouTube errors. It saved 2.866 s in the first pair and 2.272 s in the reversed pair on this emulator. [Paired report](../../build/chunk-blind/android-paired.json) · [Frozen test configuration](../../build/chunk-blind/paired-freeze.json).
+
+`python tests/evaluation/beam_holdout.py --chunk-blind` generates `build/chunk-blind/` from the same cached OpenSTT archives. It excludes all validation IDs and decoded PCM hashes, cached evaluation WAVs, and the three previous 200-clip manifests (`beam-eval`, `beam-blind`, `ctc-fusion-blind`). The new montage alternates 100 call clips and 100 YouTube clips separated by 250 ms, with 1,127 words over 467.380 s. This is a clip-disjoint test; speakers and shows may recur.
+
+| Frozen input | SHA-256 |
+|---|---|
+| WAV | `938c805a0410e92c6fe74d3c67868e020d43aa1cc377eb486ef727c4ca20d9e8` |
+| Reference | `4b07346bb05a1188ab20002d327b7cdcffa5dc1b577271ddab363d07b6977461` |
+| Clip manifest | `5fee8bf19b0bd1651277d87b66c513aee5bc9936106e873262ddb4eaae6a9607` |
+
+The separate pre-change `-2` full import took **80.544 s**, with **16.42% WER** (118 substitutions, 45 deletions, 22 insertions). Calls: 118/546 errors (21.61%); YouTube: 67/581 (11.53%). Domain scores use the single montage alignment: substitutions and deletions follow their reference word, insertions the preceding reference word (leading insertions follow the first word). [Pre-change report and APK hashes](../../build/chunk-blind/android-results.json).
+
+Run `python tests/beam-android/run.py --dir build/chunk-blind --widths -2` before installing a candidate. On the frozen candidate build, install the app and opt-in instrumentation as under **Reproduce**, retaining the same CTC graph, vocabulary, LM and diarizer. Run `python tests/beam-android/run.py --dir build/chunk-blind --chunk-paired` for `-2,-3,-3,-2` in fresh processes. This freezes APK, LM and fixture hashes before the first paired run. The baseline is not included in either timing pair.
+
 ## Fourth holdout: CTC shallow fusion
 
 On the frozen fourth holdout, the CTC beam with LM made **10 fewer word errors** than greedy CTC (251 vs. 261) and added **4.34 s** to the mean full import on the Android 17 x86_64 emulator. All five imports completed on the same refreshed build, in order `0, -2, -2, 0, -1`.

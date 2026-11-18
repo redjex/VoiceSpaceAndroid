@@ -17,8 +17,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dir', type=Path, default=HERE.parents[1] / 'build/beam-eval')
     p.add_argument('--serial', default='emulator-5554')
-    p.add_argument('--widths', type=int, choices=(-2, -1, 0, 1, 4), nargs='+', default=[1, 4])
-    p.add_argument('--paired', action='store_true', help='Run frozen CTC schedule 0,-2,-2,0,-1 in fresh processes')
+    p.add_argument('--widths', type=int, choices=(-3, -2, -1, 0, 1, 4), nargs='+', default=[1, 4])
+    schedule = p.add_mutually_exclusive_group()
+    schedule.add_argument('--paired', action='store_true', help='Run frozen CTC schedule 0,-2,-2,0,-1 in fresh processes')
+    schedule.add_argument('--chunk-paired', action='store_true', help='Run frozen chunker schedule -2,-3,-3,-2')
     args = p.parse_args()
     if len(set(args.widths)) != len(args.widths):
         p.error('Duplicate width')
@@ -46,8 +48,21 @@ def main():
     report = dict(audioSHA256=audio_hash,
                   referenceSHA256=hashlib.sha256(reference.read_bytes()).hexdigest(), audioSeconds=duration,
                   fingerprint=call('shell', 'getprop', 'ro.build.fingerprint').decode().strip(), referenceWords=len(ref), runs=[])
-    if args.paired:
-        args.widths = [0, -2, -2, 0, -1]
+    manifest = args.dir / 'clips.jsonl'
+    domains = []
+    if manifest.exists():
+        refs = []
+        for clip in map(json.loads, manifest.read_text('utf8').splitlines()):
+            words = tokens(clip['reference'])
+            refs.extend(words)
+            domains.extend([clip['id'].split('/')[0]] * len(words))
+        if refs != ref: raise ValueError('Manifest/reference mismatch')
+    if args.chunk_paired:
+        if not domains: raise ValueError('Missing chunker clip manifest')
+        report['clipsSHA256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    paired = args.paired or args.chunk_paired
+    if paired:
+        args.widths = [-2, -3, -3, -2] if args.chunk_paired else [0, -2, -2, 0, -1]
         model = 'no_backup/speech-compact-v2/ru-ctc.lm'
         lm = HERE.parents[1] / 'build/ctc-fusion/ru-ctc.lm'
         report.update(schedule=args.widths, appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'),
@@ -60,17 +75,17 @@ def main():
             raise ValueError('Frozen configuration changed')
         if not freeze.exists():
             freeze.write_text(json.dumps(frozen, indent=2), 'utf8')
-    summary = args.dir / ('android-paired.json' if args.paired else 'android-results.json')
+    summary = args.dir / ('android-paired.json' if paired else 'android-results.json')
     if summary.exists():
         saved = json.loads(summary.read_text('utf8'))
         if any(report[k] != saved[k] for k in report if k != 'runs'):
             raise ValueError('Existing measurements have different inputs or device')
         report = saved
     for index, width in enumerate(args.widths):
-        if args.paired and index < len(report['runs']):
+        if paired and index < len(report['runs']):
             assert report['runs'][index]['width'] == width
             continue
-        if not args.paired and any(row['width'] == width for row in report['runs']):
+        if not paired and any(row['width'] == width for row in report['runs']):
             print(f'Width {width} already measured; skipping', flush=True)
             continue
         call('shell', 'am', 'force-stop', pkg)
@@ -82,15 +97,22 @@ def main():
         data = json.loads(call('exec-out', 'run-as', pkg, 'cat', f'{remote}/width-{width}.json'))
         if data['width'] != width or data['status'] != 'completed':
             raise ValueError(data)
-        name = f'android-pair-{index+1}-width-{width}.json' if args.paired else f'android-width-{width}.json'
+        name = f'android-pair-{index+1}-width-{width}.json' if paired else f'android-width-{width}.json'
         (args.dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf8')
         hyp = tokens(' '.join(seg['text'] for seg in data['segments']))
-        counts = Counter(op for op, _, _ in align(ref, hyp))
+        alignment = align(ref, hyp, positions=True)
+        counts = Counter(e[0] for e in alignment)
         edits = sum(counts.values())
         elapsed = data['elapsedNs'] / 1e9
         row = dict(width=width, seconds=elapsed, rtf=elapsed/duration, substitutions=counts['S'], deletions=counts['D'],
                    insertions=counts['I'], edits=edits, werPct=100*edits/len(ref), speakerCount=data['speakerCount'],
                    segments=len(data['segments']), appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'))
+        if paired and (row['appAPK'] != report['appAPK'] or row['testAPK'] != report['testAPK']):
+            raise ValueError('Installed APK changed during pair')
+        if domains:
+            domain_errors = Counter(domains[e[3]] for e in alignment)
+            row['domains'] = {d: dict(words=n, edits=domain_errors[d], werPct=100*domain_errors[d]/n)
+                              for d,n in Counter(domains).items()}
         print(json.dumps(row), flush=True)
         report['runs'].append(row)
         temp = summary.with_suffix('.tmp')

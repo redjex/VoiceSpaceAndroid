@@ -16,6 +16,10 @@ final class PcmChunks implements AutoCloseable {
     interface Consumer { void accept(float[] samples, long offset, long total) throws Exception; }
 
     static void forEach(File file, Consumer consume) throws Exception {
+        forEach(file, false, consume);
+    }
+
+    static void forEach(File file, boolean pauseAware, Consumer consume) throws Exception {
         try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
             long bytes = input.length();
             if ((bytes & 1) != 0 || bytes == 0) throw new IOException("Incomplete PCM audio");
@@ -29,7 +33,7 @@ final class PcmChunks implements AutoCloseable {
                 input.readFully(buffer, 0, n * 2);
                 float[] window = new float[n];
                 for (int i = 0; i < n; i++) window[i] = ((buffer[2*i] & 255) | buffer[2*i+1] << 8) / 32768f;
-                int end = AsrBoundary.offlineEnd(window, 0);
+                int end = pauseAware ? AsrBoundary.pauseEnd(window, 0) : AsrBoundary.offlineEnd(window, 0);
                 consume.accept(end == n ? window : Arrays.copyOf(window, end), start, total);
                 start += end;
             }

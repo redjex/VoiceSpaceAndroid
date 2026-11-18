@@ -29,7 +29,7 @@ final class TranscriptionPipeline {
         List<RecordingStore.Segment> words = new ArrayList<>();
         progress.accept(context.getString(R.string.op_recognizing_russian));
         try (GigaAmRecognizer recognizer = factory.open(models)) {
-            PcmChunks.forEach(audio, (chunk, offset, total) -> {
+            PcmChunks.forEach(audio, recognizer.pauseAware(), (chunk, offset, total) -> {
                 List<RecordingStore.Segment> recognized = recognizer.recognize(chunk, null);
                 long shiftMs = offset * 1000 / AsrBoundary.RATE;
                 for (RecordingStore.Segment word : recognized) {

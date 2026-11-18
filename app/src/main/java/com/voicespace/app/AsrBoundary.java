@@ -11,6 +11,29 @@ final class AsrBoundary {
         return select(audio, limit - 3 * RATE, limit, true);
     }
 
+    /** Frozen import experiment: first sustained relative power dip after 6 s. */
+    static int pauseEnd(float[] pcm, int start) throws InterruptedException {
+        if (pcm.length - start <= OFFLINE_MAX) return pcm.length;
+        final int block = 160, frames = OFFLINE_MAX / block;
+        double[] power = new double[frames];
+        for (int f = 0; f < frames; f++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            int p = start + f * block;
+            for (int i = p; i < p + block; i++) power[f] += pcm[i] * (double) pcm[i];
+        }
+        double[] sorted = power.clone();
+        java.util.Arrays.sort(sorted);
+        double threshold = sorted[frames * 8 / 10] * .025; // ~16 dB below active level
+        int limit = Math.min(frames, (pcm.length - start - RATE) / block);
+        for (int f = 6 * RATE / block; f < limit;) {
+            if (power[f] >= threshold) { f++; continue; }
+            int begin = f++;
+            while (f < limit && power[f] < threshold) f++;
+            if (f - begin >= 18) return start + (begin + (f - begin) / 2) * block;
+        }
+        return offlineEnd(pcm, start);
+    }
+
     /** Returns zero to request more context while recording, up to the bounded latency cap. */
     static int liveEnd(float[] pcm, long available, boolean finished) throws InterruptedException {
         if (finished && available <= LIVE_MAX) return pcm.length;
