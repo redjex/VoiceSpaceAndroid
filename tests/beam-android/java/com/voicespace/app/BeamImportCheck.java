@@ -24,7 +24,7 @@ public final class BeamImportCheck extends Instrumentation {
         Bundle result = new Bundle();
         try {
             int width = Integer.parseInt(widthArg);
-            if (width != 0 && width != 1 && width != 4) throw new IllegalArgumentException("Expected width 0, 1 or 4");
+            if (width < -2 || (width > 1 && width != 4)) throw new IllegalArgumentException("Expected -2, -1, 0, 1 or 4");
             Context context = getTargetContext();
             File dir = new File(context.getCacheDir(), "beam-eval");
             File models = new File(context.getNoBackupFilesDir(), "speech-compact-v2");

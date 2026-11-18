@@ -7,12 +7,17 @@ base = Path(__file__).resolve().parent
 cache = base / 'cache'
 out = base.parents[1] / 'build/beam-eval'
 p = argparse.ArgumentParser(description=__doc__)
-p.add_argument('--blind', action='store_true', help='Exclude the prior beam montage by ID and decoded PCM hash')
-blind = p.parse_args().blind
-if blind:
-    previous = [json.loads(line) for line in (out/'clips.jsonl').read_text('utf8').splitlines()]
-    assert len(previous) == 200
-    out = out.with_name('beam-blind')
+mode = p.add_mutually_exclusive_group()
+mode.add_argument('--blind', action='store_true', help='Exclude the prior beam montage by ID and decoded PCM hash')
+mode.add_argument('--ctc-fusion', action='store_true', help='Also exclude beam-blind and cached evaluation WAVs')
+args = p.parse_args()
+previous = []
+if args.blind or args.ctc_fusion:
+    for folder in (('beam-eval','beam-blind') if args.ctc_fusion else ('beam-eval',)):
+        rows = (out.with_name(folder)/'clips.jsonl').read_text('utf8').splitlines()
+        assert len(rows) == 200
+        previous.extend(map(json.loads, rows))
+    out = out.with_name('ctc-fusion-blind' if args.ctc_fusion else 'beam-blind')
 out.mkdir(parents=True, exist_ok=True)
 splits = ('asr_calls_2_val', 'public_youtube700_val')
 gap = 4000  # samples, 250 ms
@@ -33,7 +38,12 @@ for name, r in prior.items():
     used.add(sha(pcm(data)))
 groups = []
 excluded = set(prior)
-if blind:
+if args.ctc_fusion:
+    assert len(list((cache/'round2-final').glob('*.wav'))) == 4
+    for wav in cache.rglob('*.wav'):
+        excluded.add(wav.relative_to(cache).as_posix())
+        used.add(sha(pcm(wav.read_bytes())))
+if previous:
     excluded.update(r['id'] for r in previous)
     used.update(r['pcm_sha256'] for r in previous)
 for split in splits:

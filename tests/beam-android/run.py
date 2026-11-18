@@ -17,7 +17,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dir', type=Path, default=HERE.parents[1] / 'build/beam-eval')
     p.add_argument('--serial', default='emulator-5554')
-    p.add_argument('--widths', type=int, choices=(0, 1, 4), nargs='+', default=[1, 4])
+    p.add_argument('--widths', type=int, choices=(-2, -1, 0, 1, 4), nargs='+', default=[1, 4])
+    p.add_argument('--paired', action='store_true', help='Run frozen CTC schedule 0,-2,-2,0,-1 in fresh processes')
     args = p.parse_args()
     if len(set(args.widths)) != len(args.widths):
         p.error('Duplicate width')
@@ -45,14 +46,31 @@ def main():
     report = dict(audioSHA256=audio_hash,
                   referenceSHA256=hashlib.sha256(reference.read_bytes()).hexdigest(), audioSeconds=duration,
                   fingerprint=call('shell', 'getprop', 'ro.build.fingerprint').decode().strip(), referenceWords=len(ref), runs=[])
-    summary = args.dir / 'android-results.json'
+    if args.paired:
+        args.widths = [0, -2, -2, 0, -1]
+        model = 'no_backup/speech-compact-v2/ru-ctc.lm'
+        lm = HERE.parents[1] / 'build/ctc-fusion/ru-ctc.lm'
+        report.update(schedule=args.widths, appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'),
+                      lmSHA256=hashlib.sha256(lm.read_bytes()).hexdigest())
+        if call('shell', 'run-as', pkg, 'sha256sum', model).decode().split()[0] != report['lmSHA256']:
+            raise ValueError('Device LM hash mismatch')
+        freeze = args.dir / 'paired-freeze.json'
+        frozen = {k:v for k,v in report.items() if k != 'runs'}
+        if freeze.exists() and json.loads(freeze.read_text('utf8')) != frozen:
+            raise ValueError('Frozen configuration changed')
+        if not freeze.exists():
+            freeze.write_text(json.dumps(frozen, indent=2), 'utf8')
+    summary = args.dir / ('android-paired.json' if args.paired else 'android-results.json')
     if summary.exists():
         saved = json.loads(summary.read_text('utf8'))
         if any(report[k] != saved[k] for k in report if k != 'runs'):
             raise ValueError('Existing measurements have different inputs or device')
         report = saved
-    for width in args.widths:
-        if any(row['width'] == width for row in report['runs']):
+    for index, width in enumerate(args.widths):
+        if args.paired and index < len(report['runs']):
+            assert report['runs'][index]['width'] == width
+            continue
+        if not args.paired and any(row['width'] == width for row in report['runs']):
             print(f'Width {width} already measured; skipping', flush=True)
             continue
         call('shell', 'am', 'force-stop', pkg)
@@ -64,7 +82,8 @@ def main():
         data = json.loads(call('exec-out', 'run-as', pkg, 'cat', f'{remote}/width-{width}.json'))
         if data['width'] != width or data['status'] != 'completed':
             raise ValueError(data)
-        (args.dir / f'android-width-{width}.json').write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf8')
+        name = f'android-pair-{index+1}-width-{width}.json' if args.paired else f'android-width-{width}.json'
+        (args.dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf8')
         hyp = tokens(' '.join(seg['text'] for seg in data['segments']))
         counts = Counter(op for op, _, _ in align(ref, hyp))
         edits = sum(counts.values())

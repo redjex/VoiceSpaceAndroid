@@ -1,0 +1,13 @@
+{
+  "training": "Radio-T episodes 880 through 889 inclusive",
+  "lmSHA256": "944eb7f56a4aac4c46982b2c3209e90d06d9755f9a387f075f2eed125dd89f5a",
+  "oldHoldoutSHA256": "c00440568e8eedc074ac2b0d5606f8e3e4a69530abb12fd7b62939b947bf182d",
+  "width": 8,
+  "nonblankShortlist": 12,
+  "alpha": 0.12,
+  "addBeforeAlphaPerScoredChar": 1.0,
+  "selection": "first minimum by old holdout word edit distance in grid order",
+  "devReferenceWords": 1117,
+  "devBeamErrors": 220,
+  "devFusionErrors": 218
+}

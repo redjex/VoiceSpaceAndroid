@@ -53,6 +53,9 @@ public final class GigaAmRecognizer implements AutoCloseable {
     private final GigaAmFrontend frontend = new GigaAmFrontend();
     private final String[] vocab;
     private int blank = -1;
+    private CharLM ctcLM;
+    static final int CTC_WIDTH = 8, CTC_TOP = 12;
+    static final double CTC_ALPHA = .12, CTC_BONUS = 1.0;
     private OrtSession encoder, decoder, joint;
     private boolean closed;
 
@@ -60,7 +63,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
         this(modelDir, 1);
     }
 
-    /** Test selector 0 opens the distinct E2E CTC graph. RNNT widths are 1 (default) and 4. */
+    /** CTC selectors: 0 greedy, -1 prefix beam, -2 prefix beam with ru-ctc.lm. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
         this(modelDir, beamWidth, null);
     }
@@ -68,18 +71,19 @@ public final class GigaAmRecognizer implements AutoCloseable {
     GigaAmRecognizer(File modelDir, int beamWidth, FinalBeamSink finalBeam) throws Exception {
         if (finalBeam != null && beamWidth != 4) throw new IllegalArgumentException("N-best requires width 4");
         this.finalBeam = finalBeam;
-        if (beamWidth != 0 && beamWidth != 1 && beamWidth != 4) throw new IllegalArgumentException("Expected selector 0, 1 or 4");
+        if (beamWidth < -2 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -2,-1,0,1 or 4");
         this.beamWidth = beamWidth;
-        vocab = new String[beamWidth == 0 ? 257 : 1025];
+        vocab = new String[beamWidth <= 0 ? 257 : 1025];
         environment = OrtEnvironment.getEnvironment();
         try {
-            readVocabulary(required(modelDir, beamWidth == 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
+            readVocabulary(required(modelDir, beamWidth <= 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
+            if (beamWidth == -2) ctcLM = new CharLM(required(modelDir, "ru-ctc.lm"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(2);
                 options.setInterOpNumThreads(1);
                 options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
                 // No accelerator/provider registration: use ORT CPU.
-                if (beamWidth == 0) {
+                if (beamWidth <= 0) {
                     encoder = environment.createSession(required(modelDir, "v3_e2e_ctc.int8.onnx").getAbsolutePath(), options);
                     requireNames(encoder, new String[]{"features", "feature_lengths"}, new String[]{"log_probs"});
                     return;
@@ -143,7 +147,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
 
     private void decodeChunk(float[] features, int frames, int sampleOffset, int samples,
                              List<RecordingStore.Segment> output) throws Exception {
-        if (beamWidth == 0) {
+        if (beamWidth <= 0) {
             try (OnnxTensor audio = floats(features, 1, 64, frames);
                  OnnxTensor length = integer(encoder, "feature_lengths", frames, 1)) {
                 Map<String, OnnxTensor> feed = new HashMap<>();
@@ -155,6 +159,13 @@ public final class GigaAmRecognizer implements AutoCloseable {
                         throw new IllegalStateException("Unexpected CTC output shape " + Arrays.toString(shape));
                     float[] scores = flat(logp);
                     List<Emission> emissions = new ArrayList<>();
+                    if (beamWidth < 0) {
+                        CtcHyp h = ctc(scores, vocab, blank, CTC_WIDTH, CTC_TOP, ctcLM, CTC_ALPHA, CTC_BONUS);
+                        for (Trace p=h.trace(); p!=null; p=p.previous) emissions.add(new Emission(vocab[p.token],p.frame));
+                        java.util.Collections.reverse(emissions);
+                        words(emissions, sampleOffset, samples, output);
+                        return;
+                    }
                     int previous = blank;
                     for (int t = 0; t < shape[1]; t++) {
                         int base = t * vocab.length, best = 0;
@@ -455,6 +466,97 @@ public final class GigaAmRecognizer implements AutoCloseable {
             }
             active = prune(new ArrayList<>(finished.values()));
         }
+    }
+
+    /** Dense quantized conditional natural logs, indexed by two previous chars + next char. */
+    static final class CharLM {
+        static final int N = 33; // space and contiguous а..я (ё maps to е)
+        final short[] table = new short[N*N*N];
+        CharLM(File file) throws java.io.IOException {
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new FileInputStream(file)))) {
+                if (in.readInt()!=0x52435431 || file.length()!=4+2*table.length) throw new java.io.IOException("Invalid RCT1 model: " + file);
+                for (int i=0;i<table.length;i++) {
+                    table[i]=in.readShort();
+                    if (table[i]>0) throw new java.io.IOException("Positive LM log probability");
+                }
+            }
+        }
+        void extend(CtcHyp child, String token, double alpha, double bonus) {
+            for (int i=0;i<token.length();i++) {
+                char c=Character.toLowerCase(token.charAt(i));
+                if (c=='ё') c='е';
+                int id=c>='а' && c<='я' ? c-'а'+1 : c=='▁' || c==' ' ? 0 : -1;
+                if (id<0 || (id==0 && child.ctx%N==0)) continue;
+                child.lm += alpha*(table[child.ctx*N+id]/1024.0 + bonus);
+                child.ctx=(child.ctx%N)*N+id;
+            }
+        }
+    }
+
+    private static final double NEG = Double.NEGATIVE_INFINITY;
+    static double logAdd(double a, double b) {
+        if (a==NEG || b==NEG) return Math.max(a,b);
+        return Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
+    }
+    static final class CtcHyp {
+        final String key;
+        double b=NEG, n=NEG, vb=NEG, vn=NEG, lm; // blank/nonblank mass and best alignment
+        int ctx;
+        Trace tb,tn;
+        CtcHyp(String key){this.key=key;}
+        Trace trace(){return vb>=vn?tb:tn;}
+        double score(){return logAdd(b,n)+lm;}
+    }
+
+    /** Acoustic prefix mass stays separate from the deterministic LM score of its label string. */
+    static CtcHyp ctc(float[] scores, String[] vocab, int blank, int width, int shortlist,
+                      CharLM lm, double alpha, double bonus) throws InterruptedException {
+        CtcHyp root=new CtcHyp(""); root.b=root.vb=0;
+        List<CtcHyp> live=java.util.Collections.singletonList(root);
+        int[] top=new int[Math.min(shortlist,vocab.length-1)];
+        for (int base=0; base<scores.length; base+=vocab.length) {
+            checkCancelled();
+            Arrays.fill(top,-1);
+            for (int i=0;i<vocab.length;i++) {
+                if (!Float.isFinite(scores[base+i])) throw new IllegalStateException("Nonfinite CTC scores");
+                if (i==blank) continue;
+                for (int k=0;k<top.length;k++) if (top[k]<0 || scores[base+i]>scores[base+top[k]]) {
+                    System.arraycopy(top,k,top,k+1,top.length-1-k); top[k]=i; break;
+                }
+            }
+            Map<String,CtcHyp> next=new LinkedHashMap<>();
+            for (CtcHyp h:live) {
+                CtcHyp same=next.computeIfAbsent(h.key,CtcHyp::new);
+                same.ctx=h.ctx; same.lm=h.lm;
+                double mass=logAdd(h.b,h.n), best=Math.max(h.vb,h.vn);
+                same.b=mass+scores[base+blank]; same.vb=best+scores[base+blank]; same.tb=h.trace();
+                int last=h.key.isEmpty()?-1:h.key.charAt(h.key.length()-1);
+                if (last>=0) { // repeat without blank: stay, no new character or LM cost
+                    same.n=logAdd(same.n,h.n+scores[base+last]);
+                    if (h.vn+scores[base+last]>same.vn) { same.vn=h.vn+scores[base+last]; same.tn=h.tn; }
+                }
+                for (int id:top) {
+                    double from=id==last?h.b:mass;
+                    if (from==NEG) continue;
+                    String key=h.key+(char)id;
+                    CtcHyp child=next.get(key);
+                    if (child==null) {
+                        child=new CtcHyp(key); child.ctx=h.ctx; child.lm=h.lm;
+                        if (lm!=null) lm.extend(child,vocab[id],alpha,bonus);
+                        next.put(key,child);
+                    }
+                    child.n=logAdd(child.n,from+scores[base+id]);
+                    double v=(id==last?h.vb:best)+scores[base+id];
+                    if (v>child.vn) {
+                        child.vn=v; child.tn=new Trace(id==last?h.tb:h.trace(),id,base/vocab.length);
+                    }
+                }
+            }
+            live=new ArrayList<>(next.values());
+            live.sort((a,b)->Double.compare(b.score(),a.score()));
+            live=live.subList(0,Math.min(width,live.size()));
+        }
+        return live.get(0);
     }
 
     private static final class Prediction { float[] dec, h, c; }

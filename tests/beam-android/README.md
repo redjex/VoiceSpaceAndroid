@@ -1,5 +1,29 @@
 # Android greedy vs. beam import check
 
+## Fourth holdout: CTC shallow fusion
+
+On the frozen fourth holdout, the CTC beam with LM made **10 fewer word errors** than greedy CTC (251 vs. 261) and added **4.34 s** to the mean full import on the Android 17 x86_64 emulator. All five imports completed on the same refreshed build, in order `0, -2, -2, 0, -1`.
+
+| Decoder | WER | Sub / del / ins | Full import times (s) | Mean (s) |
+|---|---:|---:|---:|---:|
+| Greedy CTC (`0`) | 20.44% | 169 / 72 / 20 | 68.098, 68.088 | 68.093 |
+| CTC beam (`-1`) | 19.97% | 164 / 70 / 21 | 73.778 | 73.778 |
+| CTC beam with LM (`-2`) | 19.66% | 160 / 72 / 19 | 72.338, 72.523 | 72.430 |
+
+Compared with greedy, the LM beam took 4.240 s longer in the first pair and 4.435 s longer in the reversed pair (+6.37% on average). It made four fewer errors than the acoustic-only beam, whose timing is a single observation. The separate pre-change greedy baseline also made 261 errors and took 67.563 s. [Paired results](../../build/ctc-fusion-blind/android-paired.json) · [Frozen configuration and hashes](../../build/ctc-fusion-blind/paired-freeze.json) · [Pre-change baseline](../../build/ctc-fusion-blind/android-results.json).
+
+`python tests/evaluation/beam_holdout.py --ctc-fusion` creates `build/ctc-fusion-blind/{holdout.wav,reference.txt,clips.jsonl}` from the cached OpenSTT audio and its manual transcripts. It excludes the original validation IDs and PCM, both beam montages, and every WAV in the evaluation cache (including the four round-2 final excerpts). It alternates 100 call and 100 YouTube clips with 250 ms gaps. The frozen montage is 495.275 s with 1,277 reference words; these are clip-level exclusions, not guarantees about speakers or shows.
+
+| Frozen input | SHA-256 |
+|---|---|
+| WAV | `8bb7896d523659242c527f93be00cb5ea043bf307db8d2013f6e536074f34d9c` |
+| Reference | `797bfbdce173cbe8195e59b86601e9c804e39111dc5ab3ff0867d8b88ee7d9cb` |
+| Clip manifest | `31bf3c07abd85161d1e8062622e3b8b604d5ff17511099eb2f6665d73811f850` |
+
+1. On the installed baseline, run `python tests/beam-android/run.py --dir build/ctc-fusion-blind --widths 0`. Keep this measurement separate from the pairs.
+2. Freeze the candidate decoder settings and `build/ctc-fusion/ru-ctc.lm` without using blind scores. Install the frozen app and test harness as under **Reproduce**. Copy that LM into the app's `no_backup/speech-compact-v2/ru-ctc.lm` directory entry.
+3. Run `python tests/beam-android/run.py --dir build/ctc-fusion-blind --paired`. Before measuring, the runner verifies the installed LM and pins both APK hashes, input hashes, emulator fingerprint and run order in `paired-freeze.json`. It runs two full-import pairs in opposite order (`0,-2` then `-2,0`), followed by one acoustic-only beam (`-1`). Selector `0` is greedy CTC; `-2` is the CTC beam with LM. `android-paired.json` records results in order and `android-pair-*.json` preserves each transcript. Repeating the command resumes the same frozen schedule. Compare elapsed seconds within each pair; the separate pre-change baseline is not a paired observation.
+
 ## Disjoint blind comparison
 
 From the project root, run `python tests/evaluation/beam_holdout.py` to regenerate the original fixture if missing, then `python tests/evaluation/beam_holdout.py --blind`. Using the same cached archives, this excludes all 200 prior validation clips and all 200 clips in the original beam montage by ID and SHA-256 of decoded PCM. It selects the first 100 remaining eligible clips in each split in manifest-path hash order, without consulting decoder output. Clip-disjoint does not imply speaker-, show-, or training-disjoint.
