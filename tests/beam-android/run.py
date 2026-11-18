@@ -17,10 +17,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dir', type=Path, default=HERE.parents[1] / 'build/beam-eval')
     p.add_argument('--serial', default='emulator-5554')
-    p.add_argument('--widths', type=int, choices=(-3, -2, -1, 0, 1, 4), nargs='+', default=[1, 4])
+    p.add_argument('--widths', type=int, choices=(-4, -3, -2, -1, 0, 1, 4), nargs='+', default=[1, 4])
+    p.add_argument('--adapter', type=Path, help='Frozen adapter file; install with same basename in private model directory')
     schedule = p.add_mutually_exclusive_group()
     schedule.add_argument('--paired', action='store_true', help='Run frozen CTC schedule 0,-2,-2,0,-1 in fresh processes')
     schedule.add_argument('--chunk-paired', action='store_true', help='Run frozen chunker schedule -2,-3,-3,-2')
+    schedule.add_argument('--phone-paired', action='store_true', help='Run frozen phone schedule -2,-4,-4,-2')
     args = p.parse_args()
     if len(set(args.widths)) != len(args.widths):
         p.error('Duplicate width')
@@ -57,18 +59,33 @@ def main():
             refs.extend(words)
             domains.extend([clip['id'].split('/')[0]] * len(words))
         if refs != ref: raise ValueError('Manifest/reference mismatch')
-    if args.chunk_paired:
+    if args.chunk_paired or args.phone_paired:
         if not domains: raise ValueError('Missing chunker clip manifest')
         report['clipsSHA256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
-    paired = args.paired or args.chunk_paired
+    paired = args.paired or args.chunk_paired or args.phone_paired
     if paired:
-        args.widths = [-2, -3, -3, -2] if args.chunk_paired else [0, -2, -2, 0, -1]
+        args.widths = [-2, -4, -4, -2] if args.phone_paired else [-2, -3, -3, -2] if args.chunk_paired else [0, -2, -2, 0, -1]
         model = 'no_backup/speech-compact-v2/ru-ctc.lm'
         lm = HERE.parents[1] / 'build/ctc-fusion/ru-ctc.lm'
         report.update(schedule=args.widths, appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'),
                       lmSHA256=hashlib.sha256(lm.read_bytes()).hexdigest())
         if call('shell', 'run-as', pkg, 'sha256sum', model).decode().split()[0] != report['lmSHA256']:
             raise ValueError('Device LM hash mismatch')
+        if args.phone_paired:
+            if not args.adapter: p.error('--phone-paired requires --adapter')
+            if (report['audioSHA256'], report['referenceSHA256'], report['clipsSHA256']) != (
+                    '6809b050736139b5b8d2f6379a795ce88df92e58cc729c1e844af7501c796b7a',
+                    'ca7d87b034eb4d797a3242b634672cd1106e9e6b2731a98df8813d7e271661e8',
+                    '1c17c41fa4f2a3fe7136b7a46481af17df409f4c61cf50379e8c7201f55a9898'):
+                raise ValueError('Sixth holdout changed since baseline freeze')
+            if args.adapter.name != 'ru-phone-ctc.adapter': p.error('Unexpected adapter basename')
+            report['adapterName'] = args.adapter.name
+            report['adapterSHA256'] = hashlib.sha256(args.adapter.read_bytes()).hexdigest()
+            def verify_adapter():
+                path = 'no_backup/speech-compact-v2/' + args.adapter.name
+                if call('shell', 'run-as', pkg, 'sha256sum', path).decode().split()[0] != report['adapterSHA256']:
+                    raise ValueError('Device adapter hash mismatch')
+            verify_adapter()
         freeze = args.dir / 'paired-freeze.json'
         frozen = {k:v for k,v in report.items() if k != 'runs'}
         if freeze.exists() and json.loads(freeze.read_text('utf8')) != frozen:
@@ -89,6 +106,7 @@ def main():
             print(f'Width {width} already measured; skipping', flush=True)
             continue
         call('shell', 'am', 'force-stop', pkg)
+        if args.phone_paired: verify_adapter()
         call('shell', 'run-as', pkg, 'rm', '-f', f'{remote}/width-{width}.json')
         output = call('shell', 'am', 'instrument', '-w', '-r', '-e', 'width', str(width),
                       f'{pkg}.test/{pkg}.BeamImportCheck').decode('utf8')

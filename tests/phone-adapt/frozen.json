@@ -1,0 +1,58 @@
+{
+  "source": "Malecc/asr_public_phone_calls_2",
+  "revision": "b5fc77f6f717706e9d5e6f931ec5133465e14a78",
+  "shard": "data/train-00000-of-00139.parquet",
+  "shard_sha256": "1c241caa31e716645757f3fd99b1db0ebbec291a32821d439410a5a6bd4be153",
+  "manifest_sha256": "3ae80892ab73d2e7c8ef2a4818fbb14dda83a2dcf42519e6900d55a83efb8541",
+  "selected_epoch": 8,
+  "dev_ctc_by_epoch": [
+    4.816786488073319,
+    4.012596060495343,
+    3.247338250116536,
+    2.5722456118390253,
+    2.0939091624924915,
+    1.9280792311765254,
+    1.89528681258671,
+    1.8790424461942166,
+    1.8682147106621414
+  ],
+  "strengths": [
+    0,
+    0.125,
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "dev_word_errors_by_strength": [
+    652,
+    644,
+    640,
+    614,
+    589,
+    616
+  ],
+  "selected_strength": 0.75,
+  "files": {
+    "ru-phone-ctc.adapter": "684095f3f2fbe60b7ea0be7787fd62eccac6e1fb33583b8e5978c3b8ea140d24",
+    "v3_e2e_ctc_vocab.txt": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd",
+    "ru-ctc.lm": "944eb7f56a4aac4c46982b2c3209e90d06d9755f9a387f075f2eed125dd89f5a",
+    "v3_e2e_ctc.int8.onnx": "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e"
+  },
+  "splits": {
+    "train": {
+      "clips": 1024,
+      "seconds": 3617.967999999998,
+      "ctc_clips": 1024,
+      "ctc_seconds": 3617.967999999998,
+      "used_ids_sha256": "4d320054046f30605595446941af712ce0be34a4c997a127d96a8545f2bf64a4"
+    },
+    "dev": {
+      "clips": 160,
+      "seconds": 585.8400000000003,
+      "ctc_clips": 160,
+      "ctc_seconds": 585.8400000000003,
+      "used_ids_sha256": "c4c44be0e1383959947beae237a63556f3a816ecf44cd0303202774d723c40b6"
+    }
+  }
+}

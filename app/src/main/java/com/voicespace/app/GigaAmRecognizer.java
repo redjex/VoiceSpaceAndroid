@@ -54,6 +54,31 @@ public final class GigaAmRecognizer implements AutoCloseable {
     private final String[] vocab;
     private int blank = -1;
     private CharLM ctcLM;
+    private PhoneAdapter phoneAdapter;
+    static final class PhoneAdapter {
+        // Residual diagonal affine on frozen acoustic log-probabilities, then log-softmax.
+        private final float[] delta = new float[257], bias = new float[257];
+        PhoneAdapter(File file) throws java.io.IOException {
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new FileInputStream(file)))) {
+                if (in.readInt() != 0x56504131 || in.readInt() != 257) throw new java.io.IOException("Invalid phone adapter header");
+                for (float[] vector : new float[][]{delta,bias}) for (int i=0;i<vector.length;i++) {
+                    vector[i]=in.readFloat();
+                    if (!Float.isFinite(vector[i]) || Math.abs(vector[i])>4) throw new java.io.IOException("Invalid phone adapter parameter");
+                }
+                if (in.read()!=-1) throw new java.io.IOException("Trailing phone adapter bytes");
+            }
+        }
+        void apply(float[] scores) {
+            for (int t=0;t<scores.length;t+=257) {
+                float max=Float.NEGATIVE_INFINITY;
+                for(int i=0;i<257;i++) {
+                    float v=scores[t+i]*(1+delta[i])+bias[i]; scores[t+i]=v; max=Math.max(max,v);
+                }
+                double sum=0; for(int i=0;i<257;i++) sum+=Math.exp(scores[t+i]-max);
+                double norm=max+Math.log(sum); for(int i=0;i<257;i++) scores[t+i]-=norm;
+            }
+        }
+    }
     static final int CTC_WIDTH = 8, CTC_TOP = 12;
     static final double CTC_ALPHA = .12, CTC_BONUS = 1.0;
     private OrtSession encoder, decoder, joint;
@@ -65,7 +90,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
 
     boolean pauseAware() { return beamWidth == -3; }
 
-    /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 same LM with pause cuts. */
+    /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 LM + pause cuts, -4 LM + phone adapter. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
         this(modelDir, beamWidth, null);
     }
@@ -73,13 +98,14 @@ public final class GigaAmRecognizer implements AutoCloseable {
     GigaAmRecognizer(File modelDir, int beamWidth, FinalBeamSink finalBeam) throws Exception {
         if (finalBeam != null && beamWidth != 4) throw new IllegalArgumentException("N-best requires width 4");
         this.finalBeam = finalBeam;
-        if (beamWidth < -3 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -3,-2,-1,0,1 or 4");
+        if (beamWidth < -4 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -4,-3,-2,-1,0,1 or 4");
         this.beamWidth = beamWidth;
         vocab = new String[beamWidth <= 0 ? 257 : 1025];
         environment = OrtEnvironment.getEnvironment();
         try {
             readVocabulary(required(modelDir, beamWidth <= 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
             if (beamWidth <= -2) ctcLM = new CharLM(required(modelDir, "ru-ctc.lm"));
+            if (beamWidth == -4) phoneAdapter = new PhoneAdapter(required(modelDir,"ru-phone-ctc.adapter"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(2);
                 options.setInterOpNumThreads(1);
@@ -160,6 +186,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
                     if (shape.length != 3 || shape[0] != 1 || shape[1] < 1 || shape[1] > 501 || shape[2] != vocab.length)
                         throw new IllegalStateException("Unexpected CTC output shape " + Arrays.toString(shape));
                     float[] scores = flat(logp);
+                    if (phoneAdapter != null) phoneAdapter.apply(scores);
                     List<Emission> emissions = new ArrayList<>();
                     if (beamWidth < 0) {
                         CtcHyp h = ctc(scores, vocab, blank, CTC_WIDTH, CTC_TOP, ctcLM, CTC_ALPHA, CTC_BONUS);

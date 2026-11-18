@@ -11,15 +11,18 @@ mode = p.add_mutually_exclusive_group()
 mode.add_argument('--blind', action='store_true', help='Exclude the prior beam montage by ID and decoded PCM hash')
 mode.add_argument('--ctc-fusion', action='store_true', help='Also exclude beam-blind and cached evaluation WAVs')
 mode.add_argument('--chunk-blind', action='store_true', help='Also exclude the fourth (CTC fusion) holdout')
+mode.add_argument('--phone-blind', action='store_true', help='Also exclude the fifth (chunking) holdout')
 args = p.parse_args()
 previous = []
-if args.blind or args.ctc_fusion or args.chunk_blind:
-    folders = ['beam-eval'] + (['beam-blind'] if args.ctc_fusion or args.chunk_blind else []) + (['ctc-fusion-blind'] if args.chunk_blind else [])
+if any(vars(args).values()):
+    names = ['beam-eval', 'beam-blind', 'ctc-fusion-blind', 'chunk-blind', 'phone-blind']
+    generation = 4 if args.phone_blind else 3 if args.chunk_blind else 2 if args.ctc_fusion else 1
+    folders = names[:generation]
     for folder in folders:
         rows = (out.with_name(folder)/'clips.jsonl').read_text('utf8').splitlines()
         assert len(rows) == 200
         previous.extend(map(json.loads, rows))
-    out = out.with_name('chunk-blind' if args.chunk_blind else 'ctc-fusion-blind' if args.ctc_fusion else 'beam-blind')
+    out = out.with_name(names[generation])
 out.mkdir(parents=True, exist_ok=True)
 splits = ('asr_calls_2_val', 'public_youtube700_val')
 gap = 4000  # samples, 250 ms
@@ -40,7 +43,7 @@ for name, r in prior.items():
     used.add(sha(pcm(data)))
 groups = []
 excluded = set(prior)
-if args.ctc_fusion or args.chunk_blind:
+if args.ctc_fusion or args.chunk_blind or args.phone_blind:
     assert len(list((cache/'round2-final').glob('*.wav'))) == 4
     for wav in cache.rglob('*.wav'):
         excluded.add(wav.relative_to(cache).as_posix())

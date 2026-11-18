@@ -1,5 +1,28 @@
 # Android greedy vs. beam import check
 
+## Sixth holdout: trained phone adapter
+
+**Keep `-2`.** The frozen phone adapter added 50 word errors on calls and 39 on YouTube. Overall WER rose by 7.62 percentage points. Deletions increased from 76 to 179; the six fewer substitutions and eight fewer insertions did not offset them. Both runs of each selector reproduced its edit counts.
+
+| Selector | Calls WER (639 words) | YouTube WER (529 words) | Overall WER (1,168 words) | Sub / del / ins | Pair 1 (s) | Reversed pair (s) | Mean (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `-2` baseline | 23.63% (151) | 14.74% (78) | 19.61% (229) | 133 / 76 / 20 | 66.671 | 66.803 | 66.737 |
+| `-4` phone adapter | 31.46% (201) | 22.12% (117) | 27.23% (318) | 127 / 179 / 12 | 66.827 | 66.607 | 66.717 |
+
+Each time is a full Android import of the same mixed-source recording. The adapter was 0.156 s slower in the first pair and 0.196 s faster in the reversed pair; there was no consistent timing advantage. [Paired measurements](../../build/phone-blind/android-paired.json) · [Frozen APK, fixture, LM and adapter hashes](../../build/phone-blind/paired-freeze.json).
+
+Exact PCM overlap check: none of the 200 unique holdout clip hashes occurred in the adapter training manifest (1,024 train clips, 160 dev clips; `build/phone-adapt/manifest.json` SHA-256 `3ae80892ab73d2e7c8ef2a4818fbb14dda83a2dcf42519e6900d55a83efb8541`). This comparison covers whole decoded PCM clips, not near-duplicates, speakers or base-model pretraining data.
+
+Frozen before baseline inference: `python tests/evaluation/beam_holdout.py --phone-blind` produced 100 calls and 100 YouTube clips, alternating with 250 ms gaps (459.587 s, 1,168 manually transcribed reference words). The generator excludes prior validation and cached WAVs and all four previous montage manifests by clip ID and decoded PCM hash. This establishes clip-level disjointness only. SHA-256 commitments for `build/phone-blind`:
+
+| WAV | Reference | Clip manifest |
+|---|---|---|
+| `6809b050736139b5b8d2f6379a795ce88df92e58cc729c1e844af7501c796b7a` | `ca7d87b034eb4d797a3242b634672cd1106e9e6b2731a98df8813d7e271661e8` | `1c17c41fa4f2a3fe7136b7a46481af17df409f4c61cf50379e8c7201f55a9898` |
+
+Predeclared full-import schedule on `emulator-5554`: standalone `--widths -2` on the pre-change build; after candidate installation, `--phone-paired --adapter PATH` in order `-2,-4,-4,-2` on the same APKs (`--dir build/phone-blind` for both commands). Match the adapter's installed basename. Report WER overall and by source using the existing alignment, and each full-import elapsed time. No tuning on this holdout.
+
+The [standalone pre-change `-2` run](../../build/phone-blind/android-results.json) completed in **68.348 s**: calls **23.63%** (151/639), YouTube **14.74%** (78/529), overall **19.61%** (229/1,168; 133 substitutions, 76 deletions, 20 insertions).
+
 ## Fifth holdout: pause-aware chunking
 
 The pause-aware selector (`-3`) made **14 more errors** than fixed chunking (`-2`), while saving 2.57 s per full Android import on average. Both domains regressed. Keep `-2` for accuracy.
