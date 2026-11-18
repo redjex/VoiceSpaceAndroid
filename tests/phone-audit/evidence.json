@@ -1,0 +1,2010 @@
+{
+ "source": {
+  "shard": "1c241caa31e716645757f3fd99b1db0ebbec291a32821d439410a5a6bd4be153",
+  "formats": {
+   "WAV/PCM_16/16000Hz/1ch": 4336
+  }
+ },
+ "manifest_sha256": "3ae80892ab73d2e7c8ef2a4818fbb14dda83a2dcf42519e6900d55a83efb8541",
+ "models": {
+  "small.pt": "9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794",
+  "model_quantized.onnx": "fff7d18c7439c9fdc1c6c4dfec924cb42d3344264ca879780dfaf7ee886e6c1e",
+  "model_quantized.onnx_data": "002d7483e1c865c35c82220fdb378f185ff213c6d35922b38ae421c8ec72c338",
+  "v3_e2e_ctc.int8.onnx": "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e",
+  "v3_e2e_ctc_vocab.txt": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd",
+  "ru-ctc.lm": "944eb7f56a4aac4c46982b2c3209e90d06d9755f9a387f075f2eed125dd89f5a"
+ },
+ "summary": {
+  "shared_passage_side_ambiguous": 8,
+  "no_insertion": 9,
+  "insertion_unresolved": 31
+ },
+ "giga": {
+  "I": 97,
+  "S": 100,
+  "M": 145,
+  "D": 5
+ },
+ "whisper": {
+  "I": 76,
+  "S": 119,
+  "M": 119,
+  "D": 12
+ },
+ "cases": [
+  {
+   "pcm": "001092d3e27bd6a65b4afa578031636c910d7df790b64f1fed38200c7e891553",
+   "wav": "6c4a912dc33f3036e177ea3ce2baa56209009340f4a7d9852fb54e99349d5676",
+   "samples": 41760,
+   "ref": 3,
+   "giga": {
+    "I": 4,
+    "S": 2,
+    "M": 1
+   },
+   "whisper": {
+    "I": 4,
+    "S": 2,
+    "M": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     2320,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 4,
+     "S": 2,
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1
+   },
+   "passages": [
+    {
+     "ms": [
+      180,
+      720
+     ],
+     "words": 3,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "00174c828e6be0961444e5524a2f4c3efa3836d1a0b4aa1db4aca57454ab34a6",
+   "wav": "40836de60756bd744cf731cff3895fd042bee6d61a158da73f67603dc3eb3e99",
+   "samples": 21120,
+   "ref": 2,
+   "giga": {
+    "M": 2
+   },
+   "whisper": {
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1060,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "0028d37b7d054532889cf3ff291623c7062fbce9a59702b6e5fb6ac4cdceec57",
+   "wav": "0e909a746cfe1a804b2c8b86ca770d7e7067a9048431b6589ff63b46b251c264",
+   "samples": 50400,
+   "ref": 3,
+   "giga": {
+    "M": 2,
+    "I": 1,
+    "S": 1
+   },
+   "whisper": {
+    "I": 2,
+    "M": 2,
+    "S": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     740,
+     1
+    ],
+    [
+     1140,
+     2850,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "M": 2,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 2
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "00c660e38db80bad3143d67733c8e527323b6ab223a6e481a24b8578912eb66a",
+   "wav": "d3726dc8a3cdfd6a78c149588f12515b5c37c59c4e3bebcbc757e878d28bdc77",
+   "samples": 31200,
+   "ref": 2,
+   "giga": {
+    "M": 2
+   },
+   "whisper": {
+    "I": 1,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     680,
+     1
+    ],
+    [
+     870,
+     1460,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "S": 1
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "00cb18da39885b69ea5467531d15f5161dfa4ca4f6e058369abfb555f1277036",
+   "wav": "c6cf2f3d15ed466f33c1f902de9d64a42254ad8d70291c7141453efede726c58",
+   "samples": 24480,
+   "ref": 2,
+   "giga": {
+    "M": 2
+   },
+   "whisper": {
+    "M": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1150,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 2
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 2
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "00d8a7b9e2b71165ed3f9cdf78cd3d7dfebd9f01293b79c55bacd0372c5a931f",
+   "wav": "9f6b90982303b79e326a3a2830b002daa324cb64e46f4f9f83c6de2cc2b78098",
+   "samples": 75360,
+   "ref": 6,
+   "giga": {
+    "D": 2,
+    "S": 4
+   },
+   "whisper": {
+    "I": 4,
+    "S": 6
+   },
+   "turns_ms": [
+    [
+     1340,
+     4450,
+     1
+    ],
+    [
+     1840,
+     3220,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "S": 1
+    },
+    "2": {},
+    "?": {
+     "I": 2,
+     "S": 5
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "01048f953359736e6e4cda83c95c1e6265acfb4fa74bb21dfdc5b103bf16d703",
+   "wav": "3e72407d14867952295527691d0e6961df70e0180ea9c42afa0a2c390fba9271",
+   "samples": 76800,
+   "ref": 3,
+   "giga": {
+    "I": 8,
+    "S": 2,
+    "M": 1
+   },
+   "whisper": {
+    "I": 4,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     630,
+     1
+    ],
+    [
+     890,
+     1820,
+     2
+    ],
+    [
+     1500,
+     3360,
+     1
+    ],
+    [
+     3530,
+     4590,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 3,
+     "S": 1
+    },
+    "2": {
+     "S": 2
+    },
+    "?": {
+     "I": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "01392e2bb1db1b9fb40052e600825104a9f3591925fcaa1f336da86cedf80cf7",
+   "wav": "6310450812f905edb3c78db40fec0f5a25ac26b3eb50833160ffa2fb19686fd1",
+   "samples": 61440,
+   "ref": 9,
+   "giga": {
+    "M": 8,
+    "S": 1
+   },
+   "whisper": {
+    "M": 7,
+    "S": 2,
+    "I": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     3210,
+     1
+    ],
+    [
+     2880,
+     3420,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 7,
+     "S": 1
+    },
+    "2": {},
+    "?": {
+     "I": 1,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 7
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "015b46bb85d2c91ae65bd4b5f22501c845a7960d77016f3baa3fa6d0199684e4",
+   "wav": "3d4572bd6d011b46912c04a942cd5df2712f911375e13367eeaeb4e74972ec8e",
+   "samples": 37440,
+   "ref": 6,
+   "giga": {
+    "S": 4,
+    "M": 2
+   },
+   "whisper": {
+    "M": 3,
+    "D": 1,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     2010,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 3,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 2
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "01b0d3aa8d9a4d60e4706e33cad4a99bf7b892b7246ef457020e363a5fde2cc1",
+   "wav": "2e0999b2b0892c1512b07cb3e35c3010f85d11adb31576f706d7de5d827059c2",
+   "samples": 23520,
+   "ref": 2,
+   "giga": {
+    "I": 1,
+    "S": 1,
+    "M": 1
+   },
+   "whisper": {
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1170,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "02220d516c8f021055e4d7a3c62278ea5fa53d84389e41221f6ff55f151030e7",
+   "wav": "e808da20304f9cd9989b8415efa782efb2ada6d3838bad70b26a0734967c9dc6",
+   "samples": 24480,
+   "ref": 2,
+   "giga": {
+    "I": 2,
+    "M": 2
+   },
+   "whisper": {
+    "I": 1,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1250,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "023a76aeed6074fa3211b718208119fa354abca0a503c0f915bf291e7f6585dd",
+   "wav": "efe2e2c44d7e0d3b2da5bfdd7076b4f1212d0d3757a25fef424acd8317f951e7",
+   "samples": 112800,
+   "ref": 20,
+   "giga": {
+    "M": 14,
+    "I": 1,
+    "S": 5,
+    "D": 1
+   },
+   "whisper": {
+    "M": 9,
+    "I": 1,
+    "D": 2,
+    "S": 9
+   },
+   "turns_ms": [
+    [
+     0,
+     6770,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 9,
+     "I": 1,
+     "S": 9
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 9
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0270b0ecd374c719be1a2cc7b7e75a44397a19dd184ccef288e0639498c68646",
+   "wav": "edac2024655ca35153d762d71bb7057481ea85c0bd1e5cf23538865ee64f5c79",
+   "samples": 47040,
+   "ref": 2,
+   "giga": {
+    "I": 5,
+    "S": 2
+   },
+   "whisper": {
+    "I": 4,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     2570,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 4,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "02cfa06cc0cc9c7a03e6bf0016d0cf9214cf30653c481c370ad886917d645dc4",
+   "wav": "a00bae16f4a4010d633154535a58f030a6ed3be6f330296c309f4ca668623939",
+   "samples": 70560,
+   "ref": 6,
+   "giga": {
+    "S": 2,
+    "M": 4
+   },
+   "whisper": {
+    "I": 1,
+    "S": 2,
+    "M": 4
+   },
+   "turns_ms": [
+    [
+     830,
+     3340,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 2,
+     "M": 4
+    },
+    "?": {
+     "I": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 4
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "034b80dfde5c4425caa9f5b672b9910a1d8c369fded3d5a5e361abf26ef5420f",
+   "wav": "b7ec5c36b977e250396606a6170b223198dbb5dcea3225e123970e5f7e850d05",
+   "samples": 17760,
+   "ref": 4,
+   "giga": {
+    "M": 4,
+    "I": 2
+   },
+   "whisper": {
+    "M": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     1110,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 4
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 4
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "03c4f623e4c440859a544e69936b1296ae3c65e1e9ceb1b55bcc8b85521ca962",
+   "wav": "4f8cb0a880529fbf1ff013ef87c7c4a4da2f41838ef6f7c981583b829c8184a7",
+   "samples": 18240,
+   "ref": 2,
+   "giga": {
+    "M": 2,
+    "I": 1
+   },
+   "whisper": {
+    "S": 1,
+    "M": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     710,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 1,
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0412c6bbc4051b0a9edcf95e8761720d442b6e93094b3881cee47f44e112938b",
+   "wav": "01bbfb577c51df476eb042f3ca6c4b7a38c82ed43a288a037d284498d4be586e",
+   "samples": 42720,
+   "ref": 6,
+   "giga": {
+    "S": 1,
+    "M": 5,
+    "I": 1
+   },
+   "whisper": {
+    "S": 1,
+    "M": 5
+   },
+   "turns_ms": [
+    [
+     0,
+     2670,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 1,
+     "M": 5
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 5
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "041b11849dcbeceb8bb98c1dc56d789ccab7e32ce558011e25017bac9340dfad",
+   "wav": "767f310944e084bb85df59ba9b3402b153bf86678ce630bb4bcb11238d9b6de7",
+   "samples": 19200,
+   "ref": 4,
+   "giga": {
+    "M": 4
+   },
+   "whisper": {
+    "M": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     840,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 4
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 4
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "0422aa6551dc6d37b93d55b055497b165c6ce61f922ab829ee1a032a1aaab5da",
+   "wav": "fadfa45733be69587d93eee8081e9a7b0cd5b50c266919454069c18d5ccab427",
+   "samples": 33600,
+   "ref": 2,
+   "giga": {
+    "I": 2,
+    "S": 1,
+    "M": 1
+   },
+   "whisper": {
+    "I": 2,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1040,
+     1
+    ],
+    [
+     1400,
+     1720,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "S": 1
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0433c6d27251770f8872e99c74167b160f5b01d7245269d588354a1938803bb9",
+   "wav": "5251057113baf6b0fa10615261d7e744a96c382ca30a3a4ed2e913741e559ec1",
+   "samples": 31200,
+   "ref": 2,
+   "giga": {
+    "I": 2,
+    "M": 1,
+    "S": 1
+   },
+   "whisper": {
+    "I": 2,
+    "M": 1,
+    "S": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     1670,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "M": 1,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1
+   },
+   "passages": [
+    {
+     "ms": [
+      0,
+      680
+     ],
+     "words": 2,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "04d2ae5b5e834766eaa64287715739fcdff85b3d857ee964352dd357e45419a4",
+   "wav": "9a416a6bcf4abfb0f1af0600a371995b8a7376e5cd3c5ef35a38ae57055516f0",
+   "samples": 22080,
+   "ref": 2,
+   "giga": {
+    "M": 1,
+    "S": 1
+   },
+   "whisper": {
+    "M": 1,
+    "S": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     1140,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 1,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "04d663f3800ebdd080f447e8fd95ed24417e312302bae77a1146ba516e2085f8",
+   "wav": "8833c6ed93e74096762e6c2b6263b29b1c5e8de288ddad08a8dd69b75e5403c4",
+   "samples": 42720,
+   "ref": 9,
+   "giga": {
+    "I": 1,
+    "M": 6,
+    "S": 3
+   },
+   "whisper": {
+    "M": 4,
+    "I": 1,
+    "S": 4,
+    "D": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     2460,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 4,
+     "I": 1,
+     "S": 3
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 4
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "04f1514957ec6b15607fd3efff6a65349727b67b7f0e923b82d8af41b6c7542f",
+   "wav": "851db5663d561957f289cf796fa7e610e78e7cf1a64552894bee290b8732d8af",
+   "samples": 79200,
+   "ref": 4,
+   "giga": {
+    "I": 1,
+    "M": 4
+   },
+   "whisper": {
+    "I": 1,
+    "S": 2,
+    "M": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1180,
+     1
+    ],
+    [
+     10,
+     4610,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {},
+    "2": {
+     "M": 2
+    },
+    "?": {
+     "I": 1,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {
+    "2": 2
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "056ee499c1416455f7b0ea9212dada395c83a435f73ff3bae4593af4fd7e512c",
+   "wav": "6298619caeaee2b7458bbcb6564e2b986531300dabc652ba3a9d58a740675da3",
+   "samples": 145920,
+   "ref": 15,
+   "giga": {
+    "I": 9,
+    "M": 11,
+    "S": 4
+   },
+   "whisper": {
+    "M": 11,
+    "I": 5,
+    "S": 4
+   },
+   "turns_ms": [
+    [
+     680,
+     3080,
+     1
+    ],
+    [
+     2790,
+     5220,
+     2
+    ],
+    [
+     5450,
+     6340,
+     1
+    ],
+    [
+     6790,
+     6800,
+     2
+    ],
+    [
+     6820,
+     6830,
+     2
+    ],
+    [
+     6850,
+     6870,
+     2
+    ],
+    [
+     6880,
+     6890,
+     2
+    ],
+    [
+     8100,
+     8550,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 9,
+     "I": 1,
+     "S": 3
+    },
+    "2": {
+     "I": 3,
+     "M": 1,
+     "S": 1
+    },
+    "?": {
+     "M": 1,
+     "I": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "?": 1,
+    "1": 9,
+    "2": 1
+   },
+   "passages": [
+    {
+     "ms": [
+      2860,
+      4140
+     ],
+     "words": 4,
+     "speaker": [
+      "2",
+      "?"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "0578393bc0c5c2b63bd44d22df4e172c47af02d5e6d1b3c15ccd1ad81324656b",
+   "wav": "4c4a2441fe3f4f50d79ec0fbb1812a5894b7e737d17edeabaf346081adcfa9f2",
+   "samples": 32640,
+   "ref": 3,
+   "giga": {
+    "S": 3
+   },
+   "whisper": {
+    "I": 2,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     110,
+     1670,
+     1
+    ],
+    [
+     330,
+     1460,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1
+    },
+    "2": {},
+    "?": {
+     "I": 1,
+     "S": 3
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "05a349fb2284f5e0d95f16a84f1b9aa34279b3119fc4c2ab5141b9f201565dd2",
+   "wav": "67471d586dbe490066077939976e58ecb2efacaa8de5062580d4b3cf00d32833",
+   "samples": 41280,
+   "ref": 4,
+   "giga": {
+    "I": 2,
+    "M": 3,
+    "S": 1
+   },
+   "whisper": {
+    "D": 1,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     420,
+     1
+    ],
+    [
+     690,
+     2240,
+     2
+    ],
+    [
+     730,
+     1310,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {},
+    "2": {
+     "S": 2
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "05b3b0032a8356e7cff93820e9d999fac57cd42f20d55f54d20b0e357d7dded0",
+   "wav": "5e49bf8f30051b521f411890a9be01d23e64efa97040a92da5064ebea6a47b4d",
+   "samples": 48000,
+   "ref": 5,
+   "giga": {
+    "D": 1,
+    "S": 4
+   },
+   "whisper": {
+    "S": 5
+   },
+   "turns_ms": [
+    [
+     0,
+     640,
+     1
+    ],
+    [
+     240,
+     2670,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 1
+    },
+    "2": {
+     "S": 3
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "05b47a3a98be419685c4cefc4620b9875f531049758d7f282c95e3ff366d807d",
+   "wav": "94d6eceeecbe54f918413bd987ce5c8d423dc1d027806b67951745d5cc57c9b6",
+   "samples": 79200,
+   "ref": 9,
+   "giga": {
+    "I": 3,
+    "S": 9
+   },
+   "whisper": {
+    "D": 5,
+    "S": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     4370,
+     1
+    ],
+    [
+     1100,
+     4950,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 1
+    },
+    "2": {},
+    "?": {
+     "S": 3
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "05ea2e938933f40daae4db97b64fd82c8573a70cba2e49be66a35ce9ad2846e6",
+   "wav": "b49a2f96cf15645bf7b67dee151d49255c185c5072bca4dbb22cde69c40102f3",
+   "samples": 39840,
+   "ref": 3,
+   "giga": {
+    "I": 1,
+    "S": 3
+   },
+   "whisper": {
+    "I": 1,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     1800,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "S": 3
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "05f3fc03cd9e0704fa2d9e7e4adbff627e4760274dd685ef04ccadc4170c177a",
+   "wav": "850ad17069f8d040430bcea325ee9b5aec3fdc86c33b5c0286a1195bc7541f9c",
+   "samples": 43680,
+   "ref": 4,
+   "giga": {
+    "I": 1,
+    "M": 4
+   },
+   "whisper": {
+    "D": 1,
+    "M": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     2380,
+     1
+    ],
+    [
+     0,
+     1210,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 2
+    },
+    "2": {},
+    "?": {
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "?": 1,
+    "1": 2
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "064882c5ffb269a08dbf50fae51c7e538b6a69a591e2da5e32d77ee3fda40b20",
+   "wav": "d69eeb45be163816d1c5a13e25b925d51075f6030db03ca224ae7361834a0e38",
+   "samples": 83040,
+   "ref": 10,
+   "giga": {
+    "I": 3,
+    "S": 5,
+    "M": 4,
+    "D": 1
+   },
+   "whisper": {
+    "I": 4,
+    "S": 4,
+    "M": 6
+   },
+   "turns_ms": [
+    [
+     0,
+     1890,
+     1
+    ],
+    [
+     3380,
+     4890,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 3,
+     "S": 2,
+     "M": 3
+    },
+    "2": {
+     "M": 3,
+     "I": 1,
+     "S": 1
+    },
+    "?": {
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 3,
+    "2": 1
+   },
+   "passages": [
+    {
+     "ms": [
+      0,
+      300
+     ],
+     "words": 3,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "064ff8b646c8d218b0e0737d8e5278a6454a8e27a9e88b79948f6f69d6690e85",
+   "wav": "3b1337f8699386c4488e2e306551e4a1bd42b6e47f794a675f6c7fdee6afa5f6",
+   "samples": 110400,
+   "ref": 17,
+   "giga": {
+    "M": 12,
+    "I": 4,
+    "S": 5
+   },
+   "whisper": {
+    "M": 14,
+    "S": 3,
+    "I": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     6200,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 14,
+     "S": 3,
+     "I": 4
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 12
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "067243b4316aec4f6f9c2beccb554733bd93cf56ae3ef5b910bdddad6c85a8d7",
+   "wav": "a37fccff074735fa1858dbec934dcb0c7fc30c1f1a6f3462d1fb36f5340f41f0",
+   "samples": 52320,
+   "ref": 5,
+   "giga": {
+    "I": 1,
+    "M": 5
+   },
+   "whisper": {
+    "M": 5
+   },
+   "turns_ms": [
+    [
+     0,
+     1350,
+     1
+    ],
+    [
+     710,
+     1540,
+     2
+    ],
+    [
+     1360,
+     1390,
+     1
+    ],
+    [
+     1440,
+     1470,
+     1
+    ],
+    [
+     1600,
+     1620,
+     2
+    ],
+    [
+     1680,
+     1690,
+     2
+    ],
+    [
+     1760,
+     1770,
+     2
+    ],
+    [
+     1920,
+     1950,
+     2
+    ],
+    [
+     2000,
+     2040,
+     2
+    ],
+    [
+     2080,
+     2100,
+     2
+    ],
+    [
+     2360,
+     2370,
+     1
+    ],
+    [
+     2480,
+     2510,
+     1
+    ],
+    [
+     2560,
+     2910,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 1
+    },
+    "2": {
+     "M": 1
+    },
+    "?": {
+     "M": 3
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1,
+    "?": 3,
+    "2": 1
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "067efb89546a23472365e00e6eb1bcf1524b210fa3c77493904409a9db760f01",
+   "wav": "dec9eed79841d76788d9d83355b9e4245f407207f64569d4fa6ce03cddcc5585",
+   "samples": 37920,
+   "ref": 4,
+   "giga": {
+    "M": 2,
+    "S": 2
+   },
+   "whisper": {
+    "D": 1,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     2370,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 3
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "06d5c89cd95ca5072854ce7f098f3dbfd37b64fd2592071f4f393dd9693b4578",
+   "wav": "fe06b912f6128399f46cd434986eff1e7e0264058bc0dbae4b6d9c58e2c09f38",
+   "samples": 76320,
+   "ref": 7,
+   "giga": {
+    "I": 7,
+    "S": 3,
+    "M": 4
+   },
+   "whisper": {
+    "I": 7,
+    "S": 4,
+    "M": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     4510,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 7,
+     "S": 4,
+     "M": 3
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 3
+   },
+   "passages": [
+    {
+     "ms": [
+      560,
+      860
+     ],
+     "words": 2,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    },
+    {
+     "ms": [
+      1080,
+      1800
+     ],
+     "words": 2,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "0763930edf454fb44283d3f9ed466dbc7d9eed3166afd3eb06712abe253967b6",
+   "wav": "ef6fff69b983490cdc7c92c9a5ae1953a2caf53130a5f1e0446737a155b3c054",
+   "samples": 57120,
+   "ref": 5,
+   "giga": {
+    "I": 6,
+    "M": 4,
+    "S": 1
+   },
+   "whisper": {
+    "M": 1,
+    "S": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     2680,
+     1
+    ],
+    [
+     320,
+     650,
+     2
+    ],
+    [
+     1950,
+     3270,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 1
+    },
+    "2": {
+     "S": 2
+    },
+    "?": {
+     "M": 1,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "?": 1
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "076e8c29c9c254d165b7a6c090f17be0b6b22a09251277cc85f73277405d6d9e",
+   "wav": "fa2a009a392b9dde905a89495fc088d188c6c18aee51d6dc65d8c5700380a0b5",
+   "samples": 41760,
+   "ref": 3,
+   "giga": {
+    "I": 2,
+    "S": 3
+   },
+   "whisper": {
+    "I": 1,
+    "S": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     1750,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "S": 3
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0820b0ae7ee0a50c8e412cb0dc9381216db2af4e4791268fe2b0dad587603c4d",
+   "wav": "2e43b0c6b4608ab2ecf3445f309bd12d39d7a9de8f517e50f476465319133738",
+   "samples": 67680,
+   "ref": 3,
+   "giga": {
+    "I": 4,
+    "M": 3
+   },
+   "whisper": {
+    "I": 2,
+    "M": 3
+   },
+   "turns_ms": [
+    [
+     20,
+     330,
+     1
+    ],
+    [
+     910,
+     2340,
+     2
+    ],
+    [
+     3140,
+     3570,
+     2
+    ],
+    [
+     3170,
+     3830,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1
+    },
+    "2": {
+     "M": 3
+    },
+    "?": {
+     "I": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "2": 3
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0827762500b675b8f1ee5023dc4fba6372f7ceeeae0cb221516a8873262d01af",
+   "wav": "bf4fde02ad66987d3c655be7146b4aa4cb3b3daeb8d5814169ad9f3e73fa68ac",
+   "samples": 37440,
+   "ref": 5,
+   "giga": {
+    "M": 4,
+    "S": 1
+   },
+   "whisper": {
+    "I": 1,
+    "M": 3,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     2040,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "M": 3,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 3
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "08390a6bb5bb1904d7df76e020ba409fc1d656a54eb7bb3e86a65c746b493fbe",
+   "wav": "95382fd8fcd7203b2f3d201e317b9707ad2a55cf14322936d071a8c6f5d07be7",
+   "samples": 60000,
+   "ref": 5,
+   "giga": {
+    "I": 6,
+    "M": 4,
+    "S": 1
+   },
+   "whisper": {
+    "I": 6,
+    "M": 3,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1130,
+     1
+    ],
+    [
+     470,
+     1110,
+     2
+    ],
+    [
+     1460,
+     3640,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "M": 1
+    },
+    "2": {
+     "I": 3,
+     "S": 2,
+     "M": 2
+    },
+    "?": {
+     "I": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1,
+    "2": 2
+   },
+   "passages": [
+    {
+     "ms": [
+      0,
+      220
+     ],
+     "words": 2,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "0962b0f326532b1c7c3b1c42e3c8701e47b9fd83ae31df2330c20c596866d872",
+   "wav": "41d1e82cdfce14eeccc338305c585d6c3296cbbad36c65b89dd35997e6132161",
+   "samples": 50880,
+   "ref": 7,
+   "giga": {
+    "I": 2,
+    "S": 7
+   },
+   "whisper": {
+    "I": 4,
+    "S": 6,
+    "M": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     2890,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 4,
+     "S": 6,
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "09e81a867175ba49f760851c5969d7ca5becc4510c30bc0a9eef3266e0392a3d",
+   "wav": "66fd9585b206e4ba9e5da25a1ecf0abe99de3eae53119b179401e2047edacb08",
+   "samples": 50400,
+   "ref": 6,
+   "giga": {
+    "S": 5,
+    "M": 1
+   },
+   "whisper": {
+    "S": 5,
+    "M": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     2850,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "S": 5,
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 1
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "0a085731c29c8b4699e276ade7f615e846dfc7752301c7303b2838f21cf05108",
+   "wav": "67e084a2b0c1022f5580e03a246fe8f37f4b7388bd50c853381546cd50f3bc4a",
+   "samples": 23520,
+   "ref": 4,
+   "giga": {
+    "I": 1,
+    "M": 4
+   },
+   "whisper": {
+    "I": 1,
+    "M": 4
+   },
+   "turns_ms": [
+    [
+     0,
+     1230,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 1,
+     "M": 4
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 4
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0a38851ce97145bfbb7b8879b2b716b816b767c21b8d895994172b0018ffcf89",
+   "wav": "25d92a0ee04facaef1ecbbf9f53cdd3a6c9de4ad2009004ceefe2e5829a01de5",
+   "samples": 41760,
+   "ref": 8,
+   "giga": {
+    "M": 6,
+    "S": 2
+   },
+   "whisper": {
+    "M": 7,
+    "S": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     2290,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 7,
+     "S": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 6
+   },
+   "passages": [],
+   "label": "no_insertion"
+  },
+  {
+   "pcm": "0aaf5496966decd82d7b5d75cf4a549d1cdd6e43ea3359fa13ff6338ff5408c9",
+   "wav": "af3f06159dc10308fe911322af320084544b86dbe28a1048c803840db0927705",
+   "samples": 70560,
+   "ref": 8,
+   "giga": {
+    "I": 6,
+    "S": 6,
+    "M": 2
+   },
+   "whisper": {
+    "I": 5,
+    "S": 7,
+    "M": 1
+   },
+   "turns_ms": [
+    [
+     0,
+     3360,
+     1
+    ],
+    [
+     120,
+     370,
+     2
+    ],
+    [
+     880,
+     4140,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2
+    },
+    "2": {
+     "S": 1
+    },
+    "?": {
+     "I": 3,
+     "S": 6,
+     "M": 1
+    }
+   },
+   "both_match_by_speaker": {
+    "?": 1
+   },
+   "passages": [
+    {
+     "ms": [
+      0,
+      660
+     ],
+     "words": 4,
+     "speaker": [
+      "1",
+      "?"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "0ab7502b750e96259701849cdc51316db1ebf0d973edf216123c0708cb806867",
+   "wav": "174bedfe89ab4e9668c1d4ab78a83d950183f2e7aa129413bce0fe2e1125e73e",
+   "samples": 32160,
+   "ref": 3,
+   "giga": {
+    "M": 3,
+    "I": 1
+   },
+   "whisper": {
+    "M": 3
+   },
+   "turns_ms": [
+    [
+     0,
+     1710,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "M": 3
+    }
+   },
+   "both_match_by_speaker": {
+    "1": 3
+   },
+   "passages": [],
+   "label": "insertion_unresolved"
+  },
+  {
+   "pcm": "0b3aa9aa9d4d5eeb4280fc2e7f6523e7263df6dbe809df9092ff116b04c9f0fb",
+   "wav": "ede00bb9b12d7aead27452d7ef3c0962497d593cad40ed65a1b8f22feb0c16c4",
+   "samples": 47520,
+   "ref": 2,
+   "giga": {
+    "I": 3,
+    "S": 2
+   },
+   "whisper": {
+    "I": 2,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1520,
+     1
+    ],
+    [
+     1090,
+     1150,
+     2
+    ],
+    [
+     1520,
+     2610,
+     2
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "S": 2
+    },
+    "2": {}
+   },
+   "both_match_by_speaker": {},
+   "passages": [
+    {
+     "ms": [
+      0,
+      880
+     ],
+     "words": 2,
+     "speaker": [
+      "1"
+     ],
+     "side_proxy": false
+    }
+   ],
+   "label": "shared_passage_side_ambiguous"
+  },
+  {
+   "pcm": "0b7feeabf84cd357171c647a9e7f77d9a079a7d46267b612e2619f4df18c8a27",
+   "wav": "a4620c0abf75469ffe9c78ba6ca1e4bc600992037146b652b580885f91a17f03",
+   "samples": 29760,
+   "ref": 2,
+   "giga": {
+    "I": 3,
+    "S": 2
+   },
+   "whisper": {
+    "I": 2,
+    "S": 2
+   },
+   "turns_ms": [
+    [
+     0,
+     1560,
+     1
+    ]
+   ],
+   "speakers": {
+    "1": {
+     "I": 2,
+     "S": 2
+    }
+   },
+   "both_match_by_speaker": {},
+   "passages": [],
+   "label": "insertion_unresolved"
+  }
+ ]
+}

@@ -12,11 +12,13 @@ mode.add_argument('--blind', action='store_true', help='Exclude the prior beam m
 mode.add_argument('--ctc-fusion', action='store_true', help='Also exclude beam-blind and cached evaluation WAVs')
 mode.add_argument('--chunk-blind', action='store_true', help='Also exclude the fourth (CTC fusion) holdout')
 mode.add_argument('--phone-blind', action='store_true', help='Also exclude the fifth (chunking) holdout')
+mode.add_argument('--clean-phone-blind', action='store_true', help='Also exclude the sixth holdout and phone train/dev')
 args = p.parse_args()
 previous = []
 if any(vars(args).values()):
     names = ['beam-eval', 'beam-blind', 'ctc-fusion-blind', 'chunk-blind', 'phone-blind']
-    generation = 4 if args.phone_blind else 3 if args.chunk_blind else 2 if args.ctc_fusion else 1
+    names.append('clean-phone-blind')
+    generation = 5 if args.clean_phone_blind else 4 if args.phone_blind else 3 if args.chunk_blind else 2 if args.ctc_fusion else 1
     folders = names[:generation]
     for folder in folders:
         rows = (out.with_name(folder)/'clips.jsonl').read_text('utf8').splitlines()
@@ -43,7 +45,7 @@ for name, r in prior.items():
     used.add(sha(pcm(data)))
 groups = []
 excluded = set(prior)
-if args.ctc_fusion or args.chunk_blind or args.phone_blind:
+if args.ctc_fusion or args.chunk_blind or args.phone_blind or args.clean_phone_blind:
     assert len(list((cache/'round2-final').glob('*.wav'))) == 4
     for wav in cache.rglob('*.wav'):
         excluded.add(wav.relative_to(cache).as_posix())
@@ -51,11 +53,16 @@ if args.ctc_fusion or args.chunk_blind or args.phone_blind:
 if previous:
     excluded.update(r['id'] for r in previous)
     used.update(r['pcm_sha256'] for r in previous)
+train_ids = set()
+if args.clean_phone_blind:
+    train = json.loads((out.parent/'phone-adapt/manifest.json').read_text('utf8'))
+    train_ids.update(r[1] for r in train)
+    used.update(r[4] for r in train)
 for split in splits:
     with (cache/(split+'.csv')).open(encoding='utf8') as f:
         rows = sorted(csv.reader(f), key=lambda r: (sha(r[0].encode()), r[0]))
     assert {r[0] for r in rows[:100]} == {p for p in prior if p.startswith(split+'/')}
-    candidates = [r for r in rows if r[0] not in excluded][:150]
+    candidates = [r for r in rows if r[0] not in excluded and Path(r[0]).name not in train_ids][:150]
     wanted = {p for r in candidates for p in r[:2]}
     files = {}
     with tarfile.open(cache/(split+'.tar.gz'), 'r|gz') as archive:

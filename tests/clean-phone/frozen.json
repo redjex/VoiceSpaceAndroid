@@ -1,0 +1,24 @@
+{
+  "adapter": "ru-clean-phone.adapter",
+  "sha256": "ee454073c8833c4def7379ce00dcbc7f7f0021ae486db63407dfa4733a32e351",
+  "verification_sha256": "39fb6d792c6260ed2d405cf73d8d3e57c15a3ce832cddc4e4552430cbb003d10",
+  "manifest_sha256": "3ae80892ab73d2e7c8ef2a4818fbb14dda83a2dcf42519e6900d55a83efb8541",
+  "shard_sha256": "1c241caa31e716645757f3fd99b1db0ebbec291a32821d439410a5a6bd4be153",
+  "decisions": {
+    "giga_disagrees": 910,
+    "whisper_disagrees": 47,
+    "accept": 58,
+    "uncovered": 9
+  },
+  "train_clips": 58,
+  "train_seconds": 98.26000000000002,
+  "train_words": 208,
+  "epochs": 32,
+  "seed": 585,
+  "torch": "2.10.0+cpu",
+  "base_files": {
+    "v3_e2e_ctc_vocab.txt": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd",
+    "ru-ctc.lm": "944eb7f56a4aac4c46982b2c3209e90d06d9755f9a387f075f2eed125dd89f5a",
+    "v3_e2e_ctc.int8.onnx": "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e"
+  }
+}

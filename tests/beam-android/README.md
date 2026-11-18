@@ -1,5 +1,22 @@
 # Android greedy vs. beam import check
 
+## Seventh holdout: clean phone adapter
+
+The [fixture and schedule](seventh-freeze.json) were frozen before standalone baseline inference. `python tests/evaluation/beam_holdout.py --clean-phone-blind` joined 100 manually transcribed call clips and 100 manually transcribed YouTube clips: 504.449 s, 1,235 words. The generator excludes original validation clips, all five previous 200-clip montages and cached evaluation WAVs by ID and decoded PCM hash. It also excludes basenames and PCM hashes from the existing phone manifest (1,024 train and 160 dev clips). These are exact clip checks; speakers, shows, near-duplicates and base-model training are not covered.
+
+[Standalone Android `-2` baseline](../../build/clean-phone-blind/android-results.json): **22.75% overall WER** (281/1,235: 175 substitutions, 83 deletions, 23 insertions); calls **29.51%** (185/627), YouTube **15.79%** (96/608). Full import: **87.807 s** on `emulator-5554`.
+
+The frozen clean adapter made **one fewer call error**, with no change in YouTube error count. Each selector reproduced its domain edit counts in both run orders. This is a one-word improvement on one holdout; it does not establish a general accuracy gain.
+
+| Selector | Calls WER (627 words) | YouTube WER (608 words) | Overall WER (1,235 words) | Sub / del / ins | Pair 1 (s) | Reversed pair (s) | Mean (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `-2` baseline | 29.51% (185) | 15.79% (96) | 22.75% (281) | 175 / 83 / 23 | 74.567 | 74.735 | 74.651 |
+| `-5` clean adapter | 29.35% (184) | 15.79% (96) | 22.67% (280) | 173 / 86 / 21 | 75.086 | 74.781 | 74.933 |
+
+On this emulator the adapter took 0.519 s longer in the first pair and 0.046 s longer in the reversed pair. All four full imports used the same APKs and LM. There were zero holdout basename or decoded-PCM matches across the frozen train/dev manifest, including all 58 accepted clips actually used to train `-5`.
+
+Reproduce with `python tests/beam-android/run.py --dir build/clean-phone-blind --clean-phone-paired --adapter tests/clean-phone/ru-clean-phone.adapter`. [Ordered measurements](../../build/clean-phone-blind/android-paired.json) · [Paired run hashes](../../build/clean-phone-blind/paired-freeze.json) · [Adapter training freeze](../clean-phone/frozen.json).
+
 ## Sixth holdout: trained phone adapter
 
 **Keep `-2`.** The frozen phone adapter added 50 word errors on calls and 39 on YouTube. Overall WER rose by 7.62 percentage points. Deletions increased from 76 to 179; the six fewer substitutions and eight fewer insertions did not offset them. Both runs of each selector reproduced its edit counts.

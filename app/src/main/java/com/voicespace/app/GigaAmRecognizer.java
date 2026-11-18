@@ -90,7 +90,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
 
     boolean pauseAware() { return beamWidth == -3; }
 
-    /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 LM + pause cuts, -4 LM + phone adapter. */
+    /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 LM + pause cuts, -4/-5 LM + phone/clean-phone adapter. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
         this(modelDir, beamWidth, null);
     }
@@ -98,7 +98,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
     GigaAmRecognizer(File modelDir, int beamWidth, FinalBeamSink finalBeam) throws Exception {
         if (finalBeam != null && beamWidth != 4) throw new IllegalArgumentException("N-best requires width 4");
         this.finalBeam = finalBeam;
-        if (beamWidth < -4 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -4,-3,-2,-1,0,1 or 4");
+        if (beamWidth < -5 || (beamWidth > 1 && beamWidth != 4)) throw new IllegalArgumentException("Expected selector -5,-4,-3,-2,-1,0,1 or 4");
         this.beamWidth = beamWidth;
         vocab = new String[beamWidth <= 0 ? 257 : 1025];
         environment = OrtEnvironment.getEnvironment();
@@ -106,6 +106,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
             readVocabulary(required(modelDir, beamWidth <= 0 ? "v3_e2e_ctc_vocab.txt" : "v3_e2e_rnnt_vocab.txt"));
             if (beamWidth <= -2) ctcLM = new CharLM(required(modelDir, "ru-ctc.lm"));
             if (beamWidth == -4) phoneAdapter = new PhoneAdapter(required(modelDir,"ru-phone-ctc.adapter"));
+            if (beamWidth == -5) phoneAdapter = new PhoneAdapter(required(modelDir,"ru-clean-phone.adapter"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(2);
                 options.setInterOpNumThreads(1);

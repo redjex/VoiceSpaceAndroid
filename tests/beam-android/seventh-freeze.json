@@ -1,0 +1,8 @@
+{
+  "audioSHA256": "a66fd2bf1c72161c525e5db5d56240f46b89d72b381f38bd4a2cfd6f3abd9329",
+  "referenceSHA256": "4e7c29112c27f52c0a797e78938119279391ffa3a59dfe105db868a33f9d978c",
+  "clipsSHA256": "4a3f811ad18949ee4803f9869dafc9e5a2cfbc48f7b06dfbf43bcc7c6647fc43",
+  "baseline": -2,
+  "schedule": [-2, -5, -5, -2],
+  "adapter": "ru-clean-phone.adapter"
+}
