@@ -1,0 +1,22 @@
+{
+  "clips": 200,
+  "seconds": 475.9900625,
+  "reference_words": 1172,
+  "audio_sha256": "40703ddc596a7c867a3df801f1ee686d96b671767243736e213aeab979fd0d06",
+  "results": {
+    "baseline": {
+      "I": 21,
+      "S": 133,
+      "D": 57,
+      "errors": 211,
+      "wer_pct": 18.003412969283275
+    },
+    "head": {
+      "D": 269,
+      "S": 181,
+      "I": 4,
+      "errors": 454,
+      "wer_pct": 38.737201365187715
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "base_sha256": "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e",
+  "tuned_sha256": "211db816ddc5ea5bd9d902c485d6cb5dd5eae5e524118dba1d7ed81f5e362e39",
+  "manifest_sha256": "3ae80892ab73d2e7c8ef2a4818fbb14dda83a2dcf42519e6900d55a83efb8541",
+  "changed_initializers": [
+    "head.decoder_layers.0.bias",
+    "head.decoder_layers.0.weight_quantized"
+  ],
+  "changed_quantized_weights": 179394,
+  "projection_weights": 197376,
+  "max_baseline_logprob_reconstruction_error": 1.9073486328125e-05,
+  "online_train_ctc": [
+    4.501564435660839,
+    3.810065433382988,
+    3.3888502717018127,
+    3.104461647570133
+  ],
+  "train_clips": 512,
+  "test_clips": 160,
+  "train_seconds": 1824.574,
+  "test_seconds": 585.84,
+  "reference_words": 1095,
+  "results": {
+    "baseline": {
+      "S": 276,
+      "I": 353,
+      "D": 23,
+      "errors": 652,
+      "wer_pct": 59.54337899543379
+    },
+    "head": {
+      "S": 302,
+      "D": 125,
+      "I": 185,
+      "errors": 612,
+      "wer_pct": 55.89041095890411
+    }
+  }
+}
