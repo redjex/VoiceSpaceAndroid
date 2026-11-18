@@ -1,5 +1,33 @@
 # Android greedy vs. beam import check
 
+## Eighth holdout: distinct acoustic model
+
+**Keep `-2` for accuracy.** The Zipformer (`-6`) finished faster in both run orders on this emulator, but made 407 more word errors. Deletions rose from 62 to 529. Both selectors reproduced their error counts on calls and YouTube when the order was reversed.
+
+| Selector | Calls WER (645 words) | YouTube WER (648 words) | Overall WER (1,293 words) | Pair 1: `-2,-6` | Pair 2: `-6,-2` |
+|---|---:|---:|---:|---:|---:|
+| `-2` baseline | 21.55% (139 edits) | 15.28% (99) | 18.41% (238) | 74.955 s | 76.964 s |
+| `-6` Zipformer | 61.55% (397 edits) | 38.27% (248) | 49.88% (645) | 64.837 s | 64.633 s |
+
+Times cover the full mixed-source Android import. All four runs used the same app and test APKs. [Ordered measurements](../../build/distinct-blind/android-paired.json) · [APK and model hashes](../../build/distinct-blind/paired-freeze.json).
+
+The [input hashes and paired order](eighth-freeze.json) were fixed before inference. `python tests/evaluation/beam_holdout.py --distinct-blind` joins 100 manually transcribed OpenSTT calls and 100 manually transcribed YouTube clips, alternating with 250 ms gaps (508.020 s; 645 call words and 648 YouTube words). It excludes the original validation set, all six previous montage manifests and cached evaluation WAVs by clip ID and decoded PCM hash, plus phone train/dev basenames and PCM hashes. This checks exact clips, not speakers, shows, near-duplicates or pretraining exposure.
+
+The [standalone `-2` full import](../../build/distinct-blind/android-results.json) took **77.696 s**: **18.41% WER** (238/1,293: 156 substitutions, 62 deletions, 20 insertions). Calls: **21.55%** (139/645); YouTube: **15.28%** (99/648). This pre-change timing is separate from the paired comparison.
+
+Reproduce on the emulator with the baseline model files already provisioned:
+
+```powershell
+python tests/evaluation/beam_holdout.py --distinct-blind
+python tests/beam-android/test_eighth_fixture.py
+python tests/new-acoustic/provision.py --push
+.\gradlew.bat :app:installDebug :app:installDebugAndroidTest -PmanualNewAcoustic=true -PvoiceAbi=x86_64
+python tests/beam-android/run.py --dir build/distinct-blind --distinct-paired
+python tests/beam-android/clip_scores.py build/distinct-blind
+```
+
+The provisioner accepts `--download` on a fresh model cache. Each import starts in a fresh process; APKs and private models are hash-verified outside the timer. `*.clips.jsonl` records reference-anchored edits, WER, source and time interval for every clip in each transcript. These are errors from one alignment of the complete recording, not 200 separate recognition runs.
+
 ## Seventh holdout: clean phone adapter
 
 The [fixture and schedule](seventh-freeze.json) were frozen before standalone baseline inference. `python tests/evaluation/beam_holdout.py --clean-phone-blind` joined 100 manually transcribed call clips and 100 manually transcribed YouTube clips: 504.449 s, 1,235 words. The generator excludes original validation clips, all five previous 200-clip montages and cached evaluation WAVs by ID and decoded PCM hash. It also excludes basenames and PCM hashes from the existing phone manifest (1,024 train and 160 dev clips). These are exact clip checks; speakers, shows, near-duplicates and base-model training are not covered.

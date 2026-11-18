@@ -24,7 +24,7 @@ public final class BeamImportCheck extends Instrumentation {
         Bundle result = new Bundle();
         try {
             int width = Integer.parseInt(widthArg);
-            if (width < -5 || (width > 1 && width != 4)) throw new IllegalArgumentException("Expected -5 through 1, or 4");
+            if (width < -6 || (width > 1 && width != 4)) throw new IllegalArgumentException("Expected -6 through 1, or 4");
             Context context = getTargetContext();
             File dir = new File(context.getCacheDir(), "beam-eval");
             File models = new File(context.getNoBackupFilesDir(), "speech-compact-v2");
@@ -32,7 +32,8 @@ public final class BeamImportCheck extends Instrumentation {
             entry.audioPath = new File(dir, "holdout.wav").getAbsolutePath();
             long start = SystemClock.elapsedRealtimeNanos();
             TranscriptionPipeline.process(context, entry, models, ignored -> {}, null,
-                    path -> new GigaAmRecognizer(path, width));
+                    path -> width == -6 ? (ChunkRecognizer) Class.forName("com.voicespace.app.ZipformerRecognizer")
+                            .getDeclaredConstructor(File.class).newInstance(path) : new GigaAmRecognizer(path, width));
             long elapsed = SystemClock.elapsedRealtimeNanos() - start;
             if (!"completed".equals(entry.status) || entry.segments.isEmpty())
                 throw new AssertionError("Import status=" + entry.status);

@@ -14,7 +14,7 @@ final class TranscriptionPipeline {
             Consumer<List<RecordingStore.Segment>> partial) throws Exception {
         process(context, entry, models, progress, partial, GigaAmRecognizer::new);
     }
-    interface RecognizerFactory { GigaAmRecognizer open(File models) throws Exception; }
+    interface RecognizerFactory { ChunkRecognizer open(File models) throws Exception; }
     static void process(android.content.Context context, RecordingStore.Entry entry, File models, Consumer<String> progress,
             Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         progress.accept(context.getString(R.string.op_reading_audio));
@@ -28,7 +28,7 @@ final class TranscriptionPipeline {
             Consumer<String> progress, Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         List<RecordingStore.Segment> words = new ArrayList<>();
         progress.accept(context.getString(R.string.op_recognizing_russian));
-        try (GigaAmRecognizer recognizer = factory.open(models)) {
+        try (ChunkRecognizer recognizer = factory.open(models)) {
             PcmChunks.forEach(audio, recognizer.pauseAware(), (chunk, offset, total) -> {
                 List<RecordingStore.Segment> recognized = recognizer.recognize(chunk, null);
                 long shiftMs = offset * 1000 / AsrBoundary.RATE;
@@ -37,7 +37,7 @@ final class TranscriptionPipeline {
                 }
                 words.addAll(recognized);
                 if (partial != null && !recognized.isEmpty()) partial.accept(group(words));
-                progress.accept("GigaAM: " + (offset + chunk.length) * 100 / total + "%");
+                progress.accept("ASR: " + (offset + chunk.length) * 100 / total + "%");
             });
         }
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();

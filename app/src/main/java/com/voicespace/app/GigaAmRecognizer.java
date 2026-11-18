@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  * Close/recognize are serialized. Interruption is checked between native calls;
  * ORT cannot interrupt an already running encoder call with this interface.
  */
-public final class GigaAmRecognizer implements AutoCloseable {
+public final class GigaAmRecognizer implements ChunkRecognizer {
     private static final int RATE = AsrBoundary.RATE, HIDDEN = 320;
     private final OrtEnvironment environment;
     private final int beamWidth;
@@ -88,7 +88,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
         this(modelDir, 1);
     }
 
-    boolean pauseAware() { return beamWidth == -3; }
+    public boolean pauseAware() { return beamWidth == -3; }
 
     /** CTC selectors: 0 greedy, -1 prefix beam, -2 with LM, -3 LM + pause cuts, -4/-5 LM + phone/clean-phone adapter. */
     public GigaAmRecognizer(File modelDir, int beamWidth) throws Exception {
@@ -594,4 +594,9 @@ public final class GigaAmRecognizer implements AutoCloseable {
         final String token; final int frame;
         Emission(String token, int frame) { this.token = token; this.frame = frame; }
     }
+}
+
+interface ChunkRecognizer extends AutoCloseable {
+    default boolean pauseAware() { return false; }
+    List<RecordingStore.Segment> recognize(float[] samples, Consumer<String> progress) throws Exception;
 }
