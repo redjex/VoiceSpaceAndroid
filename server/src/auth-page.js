@@ -6,10 +6,10 @@ const favicon = `data:image/svg+xml,${encodeURIComponent(logo)}`;
 // WebP encoding of the app's drawable-nodpi/figma_auth_background.png.
 const wave = readFileSync(new URL('./registration-wave.webp', import.meta.url)).toString('base64');
 const style = `
-:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#1d1d1d;color:#fafafa;-webkit-font-smoothing:antialiased}
+:root{color-scheme:dark;font-family:Matter,"Matter Regular",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#1d1d1d;color:#fafafa;-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box}body{margin:0}.shell{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:auto 1fr;min-height:100vh;min-height:100svh;padding:max(22px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
 .waves{position:absolute;z-index:-1;inset:auto 0 0;height:min(82%,740px);pointer-events:none;mask-image:linear-gradient(transparent,#000 50%)}.waves img,.waves canvas{position:absolute;width:100%;height:100%;inset:0}.waves img{display:block}.waves canvas{display:none}.moving canvas{display:block}
-header{display:flex;align-items:center;gap:7px;font-weight:600;font-size:17px;letter-spacing:-.6px}header svg{width:34px;height:34px}
+.brand{display:block;width:54px;margin:0 auto 26px}.brand svg{display:block;width:100%;height:auto}.shell{grid-template-rows:1fr}
 main{align-self:center;justify-self:center;width:min(100%,560px);padding:32px 0 clamp(72px,14vh,136px);text-align:center}
 .badge{display:block;margin:0 auto 24px;width:92px;height:92px;color:#8bd4ff;overflow:visible}.failure .badge{color:#ffb0a5}.disc{fill:currentColor;fill-opacity:.055;stroke:currentColor;stroke-opacity:.16}.ring,.sign{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:3.6}.ring{transform:rotate(-90deg);transform-origin:50% 50%}
 .eyebrow{margin:0 0 10px;color:#c1c4cb;font-size:11px;font-weight:650;letter-spacing:1.8px;text-transform:uppercase}h1{margin:0;font-size:clamp(32px,5.5vw,54px);line-height:1.09;letter-spacing:-.045em;font-weight:640;text-wrap:balance}.description{margin:15px auto 0;max-width:34ch;font-size:clamp(16px,2vw,18px);line-height:1.5;color:#c6c8cd;text-wrap:balance}
@@ -62,10 +62,10 @@ export function authPage(success, provider = 'telegram') {
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="dark">
 <title>${title} · VoiceSpace</title><link rel="icon" href="${favicon}"><style>${style}</style></head>
 <body><div class="shell ${success ? 'success' : 'failure'}"><div class="waves" aria-hidden="true"><img alt="" src="data:image/webp;base64,${wave}"><canvas></canvas></div>
-<header><span aria-hidden="true">${logo}</span>VoiceSpace</header><main aria-labelledby="result-title">
+<main aria-labelledby="result-title"><span class="brand" role="img" aria-label="VoiceSpace">${logo}</span>
 <svg class="badge" aria-hidden="true" viewBox="0 0 96 96"><circle class="disc" cx="48" cy="48" r="46"/><circle class="ring" cx="48" cy="48" r="37" pathLength="1"/><path class="sign" pathLength="1" d="${success ? 'M32 48l11 11 22-24' : 'M37 37l22 22m0-22L37 59'}"/></svg>
-<p class="eyebrow">Вход через ${provider === 'google' ? 'Google' : 'Telegram'}</p><h1 id="result-title">${title}</h1>
-<p class="description">${success ? 'Вернитесь в приложение, чтобы продолжить.' : 'Вернитесь в приложение и попробуйте войти ещё раз.'}</p>
+<h1 id="result-title">${title}</h1>
+<p class="description">${success ? 'Можно вернуться в приложение.' : 'Попробуйте ещё раз в приложении.'}</p>
 <a class="return" href="voicespace://auth/return">Открыть VoiceSpace<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h13m-6-6 6 6-6 6"/></svg></a>
-<p class="hint">Эту вкладку можно закрыть.</p></main></div><script>${script}</script></body></html>`;
+</main></div><script>${script}</script></body></html>`;
 }
