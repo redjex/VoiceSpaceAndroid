@@ -24,6 +24,16 @@ public final class RecordingStore {
         public long createdAt, durationMs;
         public int speakerCount;
         public List<Segment> segments = new ArrayList<>();
+        boolean hasCompleteText() {
+            return !segments.isEmpty() && ("completed".equals(status) || "speaker_error".equals(status));
+        }
+        Entry snapshot() {
+            Entry copy = new Entry();
+            copy.id = id; copy.title = title; copy.audioPath = audioPath; copy.status = status;
+            copy.createdAt = createdAt; copy.durationMs = durationMs; copy.speakerCount = speakerCount;
+            copy.segments = new ArrayList<>(segments);
+            return copy;
+        }
     }
     private final File directory;
 
@@ -98,13 +108,19 @@ public final class RecordingStore {
         entries.sort(Comparator.comparingLong((Entry entry) -> entry.createdAt).reversed());
         return entries;
     }
-    public synchronized void recoverInterrupted() {
-        for (Entry entry : list()) if ("recording".equals(entry.status) || "processing".equals(entry.status)) {
+    public synchronized List<Entry> recoverInterrupted() {
+        List<Entry> entries = list();
+        for (Entry entry : entries) if ("recording".equals(entry.status) || "processing".equals(entry.status)) {
+            long previousDuration = entry.durationMs;
+            String previousStatus = entry.status;
             try {
                 if ("recording".equals(entry.status)) entry.durationMs = PcmRecorder.recover(new File(entry.audioPath));
                 entry.status = entry.durationMs > 0 ? "saved" : "failed";
                 save(entry);
-            } catch (Exception ignored) { /* Retain audio and metadata for a later recovery attempt. */ }
+            } catch (Exception ignored) {
+                entry.durationMs = previousDuration; entry.status = previousStatus;
+            }
         }
+        return entries;
     }
 }

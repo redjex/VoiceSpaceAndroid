@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">VoiceSpace</string>
+    <string name="google_sign_in">Sign in with Google</string>
+    <string name="telegram_sign_in">Sign in with Telegram</string>
+    <string name="auth_unavailable_title">Sign-in is not available yet</string>
+    <string name="google_unavailable">Google sign-in is not configured yet: a Client ID and provider settings are required on the server. Sign-in is currently unavailable.</string>
+    <string name="telegram_unavailable">Telegram sign-in is not configured yet: Login settings in BotFather and a Client ID on the server are required. Sign-in is currently unavailable.</string>
+    <string name="ok">Got it</string>
+</resources>

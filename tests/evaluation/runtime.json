@@ -1,0 +1,14 @@
+{
+  "app/src/main/java/com/voicespace/app/AsrBoundary.java": "354220463ae8fde921644b63fcdeab9076b0aed06c4e5ab5706a327bd154382a",
+  "app/src/main/java/com/voicespace/app/GigaAmFrontend.java": "80a24cae34b711e1cd90cb538af08b0da7b1a24293026d78c8becc849db2cf47",
+  "app/src/main/java/com/voicespace/app/GigaAmRecognizer.java": "4f2522d63b887edc34339b7123db7bbc7585458e6fad0a2fb94be5acae075046",
+  "app/src/main/java/com/voicespace/app/NemotronFrontend.java": "a06f68b61d448a357a2eb9ac552d2fb58fed464637caac48771a1f9a963e7522",
+  "app/src/main/java/com/voicespace/app/NemotronDiarizer.java": "8f2ad16efca7d425d5e0a88e8ebfea09ebec8f6be6c0a40dccd2bbc0c8f772d9",
+  "build/research/onnxruntime-desktop-1.24.3.jar": "ca7664d1bec1527606629cdae0803beb124ef47cadd90e2f0201b092141ec107",
+  "build/research/models/v3_e2e_rnnt_encoder.int8.onnx": "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b",
+  "build/research/models/v3_e2e_rnnt_decoder.onnx": "7b0a16d67fd2cb37061decc93c69e364a9ab27afee3c57495d55b1c974cf7231",
+  "build/research/models/v3_e2e_rnnt_joint.onnx": "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",
+  "build/research/models/v3_e2e_rnnt_vocab.txt": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7",
+  "build/nemotron/model_quantized.onnx": "fff7d18c7439c9fdc1c6c4dfec924cb42d3344264ca879780dfaf7ee886e6c1e",
+  "build/nemotron/model_quantized.onnx_data": "002d7483e1c865c35c82220fdb378f185ff213c6d35922b38ae421c8ec72c338"
+}

@@ -1,6 +1,8 @@
 package com.voicespace.app;
 
 import java.util.Arrays;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.util.concurrent.CancellationException;
 
 /** Independent Java implementation of the public NemotronAsrStreamingFeatureExtractor.
@@ -14,8 +16,21 @@ final class NemotronFrontend {
     private final double[] window = new double[FFT];
     private final double[][] filters = new double[MELS][FFT / 2 + 1];
     private final int[] firstBin = new int[MELS], endBin = new int[MELS];
+    private final double[] cos = new double[FFT], sin = new double[FFT];
+    private final int[] reverse = new int[FFT];
 
     NemotronFrontend() {
+        // Store each stage's original recurrence once (preserves butterfly rounding).
+        for (int half = 1; half < FFT; half <<= 1) {
+            double angle = -Math.PI / half, cr = Math.cos(angle), ci = Math.sin(angle);
+            double wr = 1, wi = 0;
+            for (int j = half; j < 2 * half; j++) {
+                cos[j] = wr; sin[j] = wi;
+                double next = wr * cr - wi * ci;
+                wi = wr * ci + wi * cr; wr = next;
+            }
+        }
+        for (int i = 0; i < FFT; i++) reverse[i] = Integer.reverse(i) >>> (32 - Integer.numberOfTrailingZeros(FFT));
         // torch.hann_window(400, periodic=False), centered in the FFT window.
         for (int i = 0; i < WINDOW; i++) {
             window[(FFT - WINDOW) / 2 + i] = (float) (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (WINDOW - 1)));
@@ -46,23 +61,47 @@ final class NemotronFrontend {
 
     /** Extracts an absolute range of frames without copying the recording. Last masked frame is zero. */
     float[] extract(float[] audio, int firstFrame, int frames) {
+        return extract(audio, 0, audio.length, firstFrame, frames);
+    }
+
+    /** Read only the requested STFT windows, including the preceding preemphasis sample. */
+    float[] extract(RandomAccessFile pcm, long samples, long firstFrame, int frames) throws IOException {
+        return extract(pcm, 0, samples, firstFrame, frames);
+    }
+
+    float[] extract(RandomAccessFile pcm, int dataOffset, long samples, long firstFrame, int frames) throws IOException {
+        long first = Math.max(0, firstFrame * HOP - WINDOW / 2 - 1);
+        long end = Math.min(samples, (firstFrame + frames - 1) * HOP + WINDOW / 2);
+        float[] audio = new float[Math.toIntExact(end - first)];
+        pcm.seek(dataOffset + first * 2);
+        byte[] buf = new byte[8192];
+        for (int offset = 0; offset < audio.length;) {
+            int n = Math.min(buf.length / 2, audio.length - offset);
+            pcm.readFully(buf, 0, n * 2);
+            for (int i = 0; i < n; i++)
+                audio[offset++] = (short) ((buf[i * 2] & 255) | buf[i * 2 + 1] << 8) / 32768f;
+        }
+        return extract(audio, first, samples, firstFrame, frames);
+    }
+
+    private float[] extract(float[] audio, long firstSample, long samples, long firstFrame, int frames) {
         float[] result = new float[frames * MELS];
         double[] re = new double[FFT], im = new double[FFT], power = new double[FFT / 2 + 1];
-        int validFrames = audio.length / HOP;
+        long validFrames = samples / HOP;
         for (int f = 0; f < frames; f++) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("Diarization interrupted");
-            int absoluteFrame = firstFrame + f;
+            long absoluteFrame = firstFrame + f;
             if (absoluteFrame >= validFrames) continue;
             Arrays.fill(re, 0); Arrays.fill(im, 0);
-            long start = (long) absoluteFrame * HOP - FFT / 2;
+            long start = absoluteFrame * HOP - FFT / 2;
             for (int j = (FFT - WINDOW) / 2; j < (FFT + WINDOW) / 2; j++) {
                 long index = start + j;
                 // Preemphasis happens before constant padding, including at recording boundaries.
-                if (index >= 0 && index < audio.length) {
-                    int i = (int) index;
-                    float sample = i == 0 ? audio[0] : audio[i] - 0.97f * audio[i - 1];
+                if (index >= 0 && index < samples) {
+                    int i = (int) (index - firstSample);
+                    float sample = index == 0 ? audio[0] : audio[i] - 0.97f * audio[i - 1];
                     if (!Float.isFinite(sample)) throw new IllegalArgumentException("Non-finite audio sample");
-                    re[j] = sample * window[j];
+                    re[reverse[j]] = sample * window[j];
                 }
             }
             fft(re, im);
@@ -76,24 +115,15 @@ final class NemotronFrontend {
         return result;
     }
 
-    private static void fft(double[] re, double[] im) {
-        for (int i = 1, j = 0; i < FFT; i++) {
-            int bit = FFT >> 1;
-            for (; (j & bit) != 0; bit >>= 1) j ^= bit;
-            j ^= bit;
-            if (i < j) { double t = re[i]; re[i] = re[j]; re[j] = t; }
-        }
+    private void fft(double[] re, double[] im) {
         for (int n = 2; n <= FFT; n <<= 1) {
-            double angle = -2 * Math.PI / n, cr = Math.cos(angle), ci = Math.sin(angle);
             for (int i = 0; i < FFT; i += n) {
-                double wr = 1, wi = 0;
                 for (int j = 0; j < n / 2; j++) {
+                    double wr = cos[n / 2 + j], wi = sin[n / 2 + j];
                     int a = i + j, b = a + n / 2;
                     double tr = wr * re[b] - wi * im[b], ti = wr * im[b] + wi * re[b];
                     re[b] = re[a] - tr; im[b] = im[a] - ti;
                     re[a] += tr; im[a] += ti;
-                    double next = wr * cr - wi * ci;
-                    wi = wr * ci + wi * cr; wr = next;
                 }
             }
         }

@@ -6,6 +6,14 @@ def authSettings = new Properties()
 def authFile = rootProject.file('auth.properties')
 if (authFile.exists()) authFile.withInputStream { authSettings.load(it) }
 def authBase = authSettings.getProperty('AUTH_BASE_URL', '')
+def modelBase = providers.gradleProperty('MODEL_BASE_URL').getOrElse(authSettings.getProperty(
+        'MODEL_BASE_URL', authBase.startsWith('https://') ? authBase + '/models/' : ''))
+if (modelBase) {
+    if (!(modelBase ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~-]+)*\/?/)) {
+        throw new GradleException('MODEL_BASE_URL must be an HTTPS directory URL')
+    }
+    if (!modelBase.endsWith('/')) modelBase += '/'
+}
 def voiceAbi = providers.gradleProperty('voiceAbi').orNull
 if (voiceAbi != null && !(voiceAbi in ['arm64-v8a', 'x86_64'])) {
     throw new GradleException('voiceAbi must be arm64-v8a or x86_64')
@@ -19,6 +27,13 @@ android {
     namespace 'com.voicespace.app'
     compileSdk 36
 
+    // This runner requires a separate host process feeding real audio to the emulator.
+    // Do not package or select it during a normal connectedAndroidTest build.
+    if (providers.gradleProperty('manualLiveCheck').orNull == 'true') {
+        sourceSets.androidTest.java.srcDir(rootProject.file('tests/live/java'))
+        defaultConfig.testInstrumentationRunner 'com.voicespace.app.LiveRecordingCheck'
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -30,9 +45,9 @@ android {
         targetSdk 36
         versionCode 1
         versionName '1.0'
-        testInstrumentationRunner 'com.voicespace.app.DesignSmokeTest'
         ndk { abiFilters.addAll(voiceAbi ? [voiceAbi] : ['arm64-v8a', 'x86_64']) }
         buildConfigField 'String', 'AUTH_BASE_URL', '"' + authBase + '"'
+        buildConfigField 'String', 'MODEL_BASE_URL', '"' + modelBase + '"'
     }
     buildTypes {
         release {
@@ -43,6 +58,7 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
 }

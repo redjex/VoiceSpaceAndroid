@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  * ORT cannot interrupt an already running encoder call with this interface.
  */
 public final class GigaAmRecognizer implements AutoCloseable {
-    private static final int RATE = 16000, MAX_CHUNK = 20 * RATE, HIDDEN = 320;
+    private static final int RATE = AsrBoundary.RATE, HIDDEN = 320;
     private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
     private final GigaAmFrontend frontend = new GigaAmFrontend();
     private final String[] vocab = new String[1025];
@@ -73,6 +73,11 @@ public final class GigaAmRecognizer implements AutoCloseable {
     }
 
     public synchronized List<RecordingStore.Segment> recognize(float[] mono16k, Consumer<String> progress) throws Exception {
+        return recognize(mono16k, progress, null);
+    }
+
+    public synchronized List<RecordingStore.Segment> recognize(float[] mono16k, Consumer<String> progress,
+            Consumer<List<RecordingStore.Segment>> partial) throws Exception {
         if (closed) throw new IllegalStateException("GigaAM recognizer is closed");
         if (mono16k == null) throw new IllegalArgumentException("Audio is null");
         for (int i = 0; i < mono16k.length; i++) {
@@ -83,7 +88,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
         List<RecordingStore.Segment> result = new ArrayList<>();
         for (int start = 0; start < mono16k.length;) {
             checkCancelled();
-            int end = chooseEnd(mono16k, start);
+            int end = AsrBoundary.offlineEnd(mono16k, start);
             if (progress != null) progress.accept("GigaAM: " + (start * 100L / mono16k.length) + "%");
             // Conservative measured-signal guard only: below ~-100 dBFS RMS
             // AND ~-90 dBFS peak. Not a speech detector, no synthetic transcript.
@@ -102,6 +107,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
                 decodeChunk(features, 1 + (analysisLength - 320) / 160, start, length, result);
             }
             start = end;
+            if (partial != null) partial.accept(new ArrayList<>(result));
         }
         checkCancelled();
         if (progress != null) progress.accept("GigaAM: 100%");
@@ -133,7 +139,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
                     for (int c = 0; c < frame.length; c++) frame[c] = values[c * steps + t];
                     // Public adapter default: at most three nonblank tokens per frame.
                     for (int emitted = 0; emitted < 3; emitted++) {
-                        int token = join(frame, prediction.dec);
+                        int token = join(frame, prediction.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f);
                         if (token == blank) break; // Keep prediction + recurrent state cached on blank.
                         emissions.add(new Emission(vocab[token], t));
                         // Commit h/c only on emission, and consume the emitted token.
@@ -162,7 +168,7 @@ public final class GigaAmRecognizer implements AutoCloseable {
         }
     }
 
-    private int join(float[] enc, float[] dec) throws Exception {
+    private int join(float[] enc, float[] dec, float blankBias) throws Exception {
         checkCancelled();
         // Decoder dec is [1,1,320]; transpose to [1,320,1] leaves flattened data unchanged.
         try (OnnxTensor et = floats(enc, 1, 768, 1); OnnxTensor dt = floats(dec, 1, HIDDEN, 1)) {
@@ -172,6 +178,9 @@ public final class GigaAmRecognizer implements AutoCloseable {
                 float[] logits = flat(tensor(result, "joint"));
                 if (logits.length != vocab.length) throw new IllegalStateException("Expected 1025 RNNT classes");
                 int best = 0;
+                // Modest preference for advancing the frame without emitting. On short
+                // clips this cost deletions, so keep the unbiased live-window decoder.
+                logits[blank] += blankBias;
                 for (int i = 0; i < logits.length; i++) {
                     if (!Float.isFinite(logits[i])) throw new IllegalStateException("Nonfinite RNNT logits");
                     if (logits[i] > logits[best]) best = i;
@@ -211,22 +220,6 @@ public final class GigaAmRecognizer implements AutoCloseable {
         segment.endMs = (offset + end) * 1000 / RATE;
         segment.speaker = ""; segment.text = text.toString();
         output.add(segment); text.setLength(0);
-    }
-
-    private static int chooseEnd(float[] audio, int start) throws InterruptedException {
-        if (audio.length - start <= MAX_CHUNK) return audio.length;
-        int limit = start + MAX_CHUNK;
-        int best = limit;
-        double minimum = Double.POSITIVE_INFINITY;
-        // 100 ms RMS windows every 10 ms; choose their midpoint as the cut.
-        // All candidate boundaries stay on the 10 ms frontend grid.
-        for (int p = limit - 3 * RATE; p <= limit - 1600; p += 160) {
-            checkCancelled();
-            double energy = 0;
-            for (int i = p; i < p + 1600; i++) energy += audio[i] * (double) audio[i];
-            if (energy <= minimum) { minimum = energy; best = p + 800; }
-        }
-        return best;
     }
 
     private void readVocabulary(File file) throws Exception {

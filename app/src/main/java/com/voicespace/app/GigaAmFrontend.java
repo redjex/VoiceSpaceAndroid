@@ -33,6 +33,7 @@ public final class GigaAmFrontend {
     private final float[][] filters = new float[MELS][WINDOW / 2 + 1];
     private final int[] firstBin = new int[MELS], endBin = new int[MELS];
     private final double[][] cos = new double[161][5], sin = new double[161][5];
+    private final double[] fftReal = new double[64], fftImag = new double[64];
 
     public GigaAmFrontend() {
         for (int i = 0; i < WINDOW; i++)
@@ -53,6 +54,15 @@ public final class GigaAmFrontend {
         for (int k = 0; k < 161; k++) for (int r = 0; r < 5; r++) {
             cos[k][r] = Math.cos(-2 * Math.PI * k * r / WINDOW);
             sin[k][r] = Math.sin(-2 * Math.PI * k * r / WINDOW);
+        }
+        for (int half = 1; half < 64; half *= 2) {
+            double wr = Math.cos(-Math.PI / half), wi = Math.sin(-Math.PI / half);
+            double ar = 1, ai = 0;
+            for (int j = 0; j < half; j++) {
+                fftReal[half+j] = ar; fftImag[half+j] = ai;
+                double next = ar * wr - ai * wi;
+                ai = ar * wi + ai * wr; ar = next;
+            }
         }
     }
 
@@ -87,7 +97,8 @@ public final class GigaAmFrontend {
                     real += re[r][q] * cos[k][r] - im[r][q] * sin[k][r];
                     imaginary += re[r][q] * sin[k][r] + im[r][q] * cos[k][r];
                 }
-                float magnitude = (float) Math.hypot(real, imaginary);
+                // Normalized PCM bounds both components by WINDOW; no scaled hypot needed.
+                float magnitude = (float) Math.sqrt(real * real + imaginary * imaginary);
                 power[k] = magnitude * magnitude;
             }
             for (int m = 0; m < MELS; m++) {
@@ -99,7 +110,7 @@ public final class GigaAmFrontend {
         return result;
     }
 
-    private static void fft64(double[] re, double[] im) {
+    private void fft64(double[] re, double[] im) {
         for (int i = 1, j = 0; i < 64; i++) {
             int bit = 32;
             for (; (j & bit) != 0; bit >>= 1) j ^= bit;
@@ -110,16 +121,13 @@ public final class GigaAmFrontend {
             }
         }
         for (int size = 2; size <= 64; size <<= 1) {
-            double wr = Math.cos(-2 * Math.PI / size), wi = Math.sin(-2 * Math.PI / size);
             for (int start = 0; start < 64; start += size) {
-                double ar = 1, ai = 0;
                 for (int j = 0; j < size / 2; j++) {
+                    double ar = fftReal[size/2+j], ai = fftImag[size/2+j];
                     int a = start + j, b = a + size / 2;
                     double br = re[b] * ar - im[b] * ai, bi = re[b] * ai + im[b] * ar;
                     re[b] = re[a] - br; im[b] = im[a] - bi;
                     re[a] += br; im[a] += bi;
-                    double next = ar * wr - ai * wi;
-                    ai = ar * wi + ai * wr; ar = next;
                 }
             }
         }

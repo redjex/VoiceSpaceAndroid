@@ -1,219 +1,258 @@
 package com.voicespace.app;
 
 import android.app.Activity;
-import android.animation.ValueAnimator;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
+import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
-/** Three short, skippable pages. Benefits planned but not shipped are explicitly labelled. */
+/** Two locally persisted questions followed by the real provider sign-in screen. */
 public final class OnboardingActivity extends Activity {
-    private static final int[] ART = {R.drawable.onboarding_lock_dark, R.drawable.onboarding_gift_dark, R.drawable.onboarding_computer_dark};
-    private static final String[] TITLES = {"Приватность", "Бесплатно", "На всех устройствах"};
-    private static final String[] COPY = {
-            "Обработка голоса на устройстве — в разработке. Подключение к серверу нужно для входа в аккаунт.",
-            "Создайте аккаунт без оплаты. Банковская карта не нужна.",
-            "Сейчас VoiceSpace работает на Android. Версии для iOS, компьютера и браузера — в планах."
-    };
     private int page;
-    private GlowBackgroundView glow;
-    private LinearLayout content, dots;
-    private ImageView art;
-    private TextView title, description;
-    private Button back, next;
-    private float downX, downY;
+    private SharedPreferences preferences;
+    private ConceptBackgroundView background;
+    private LinearLayout questions, dots;
+    private ScrollView scroll;
+    private EditText other;
+    // Keep persisted answers compatible regardless of the display language.
+    private static final String[][] ANSWERS = {
+            {"Студент", "Школьник", "Преподаватель", "Свой вариант"},
+            {"Да", "Не знаю", "Нет", "Другой ответ"}
+    };
+    private static final int[][] ANSWER_LABELS = {
+            {R.string.entry_student, R.string.entry_school_student, R.string.entry_teacher, R.string.entry_custom_option},
+            {R.string.entry_yes, R.string.entry_unsure, R.string.entry_no, R.string.entry_other_answer}
+    };
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(AppLanguage.wrap(base));
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        page = state == null ? 0 : state.getInt("page", 0);
+        preferences = getSharedPreferences("onboarding", MODE_PRIVATE);
+        if (preferences.getBoolean("complete", false) && !getIntent().getBooleanExtra("edit_answers", false)) {
+            startActivity(new Intent(this, MainActivity.class));
+            finish();
+            return;
+        }
+        page = Math.max(0, Math.min(1, state != null ? state.getInt("page")
+                : getIntent().getBooleanExtra("edit_answers", false) ? getIntent().getIntExtra("question_page", 1)
+                : preferences.getInt("page", 0)));
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    () -> { if (page > 0) show(page - 1, true); else finish(); });
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
-        getWindow().setStatusBarColor(0xFF1D1D1D);
-        getWindow().setNavigationBarColor(0xFF1D1D1D);
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF1D1D1D);
-        glow = new GlowBackgroundView(this);
-        glow.setAlpha(.16f);
-        root.addView(glow, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout shell = column();
-        shell.setPadding(dp(28), dp(12), dp(28), dp(20));
-        root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
-                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                shell.setPadding(dp(28) + safe.left, dp(12) + safe.top, dp(28) + safe.right, dp(20) + safe.bottom);
-                return insets;
-            });
-        } else root.setFitsSystemWindows(true);
-
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        boolean largeText = getResources().getConfiguration().fontScale > 1.3f;
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.voice_mark);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(dp(40), dp(40));
-        markParams.setMarginEnd(dp(10));
-        if (!largeText) header.addView(mark, markParams);
-        if (largeText) {
-            ImageView brand = new ImageView(this);
-            brand.setImageResource(R.drawable.voice_mark);
-            brand.setContentDescription("VoiceSpace");
-            brand.setScaleType(ImageView.ScaleType.FIT_START);
-            header.addView(brand, new LinearLayout.LayoutParams(0, dp(32), 1));
-        } else {
-            TextView brand = text("VoiceSpace", 18, 0xFFF3F3F3);
-            brand.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        Button skip = button("Пропустить");
-        skip.setId(R.id.onboarding_skip);
-        skip.setOnClickListener(v -> finishIntro());
-        header.addView(skip, new LinearLayout.LayoutParams(-2, -2));
-        shell.addView(header, new LinearLayout.LayoutParams(-1, -2));
-
-        ScrollView scroll = new ScrollView(this);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        FrameLayout root = new EntryNavigation.SwipeRoot(this, () -> { if (page > 0) back(); });
+        background = new ConceptBackgroundView(this);
+        root.addView(background, new FrameLayout.LayoutParams(-1, -1));
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        content = column();
-        content.setGravity(Gravity.BOTTOM);
-        content.setPadding(0, dp(20), 0, dp(12));
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout content = column();
+        content.setPadding(dp(28), dp(24), dp(28), dp(20));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        FrameLayout stage = new FrameLayout(this);
-        stage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        art = new ImageView(this);
-        art.setId(R.id.onboarding_art);
-        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        ColorMatrix monochrome = new ColorMatrix();
-        monochrome.setSaturation(0);
-        art.setColorFilter(new ColorMatrixColorFilter(monochrome));
-        FrameLayout.LayoutParams artParams = new FrameLayout.LayoutParams(dp(largeText ? 144 : 264), dp(largeText ? 144 : 264), Gravity.CENTER);
-        stage.addView(art, artParams);
-        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, dp(largeText ? 160 : 280), 1);
-        stageParams.bottomMargin = dp(24);
-        content.addView(stage, stageParams);
-        title = text("", 28, 0xFFF3F3F3);
-        title.setGravity(Gravity.START);
+        View top = new View(this);
+        content.addView(top, new LinearLayout.LayoutParams(1, dp(80)));
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int height = Math.max(dp(16), Math.round(root.getHeight() * 148f / 874f)
+                    - scroll.getPaddingTop() - content.getPaddingTop());
+            if (top.getLayoutParams().height != height) {
+                top.setLayoutParams(new LinearLayout.LayoutParams(1, height));
+            }
+        });
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.figma_voice_mark);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        brand.addView(mark, new LinearLayout.LayoutParams(dp(19), dp(20.25f)));
+        TextView name = text(getString(R.string.app_name), 15);
+        FigmaEntryTypography.apply(name, 15, 400, .94f);
+        name.setPadding(dp(7), 0, 0, 0);
+        brand.addView(name);
+        content.addView(brand, new LinearLayout.LayoutParams(-1, -2));
+        TextView title = text(getString(R.string.entry_onboarding_title), 42);
         title.setId(R.id.onboarding_title);
-        title.setLetterSpacing(-.035f);
+        FigmaEntryTypography.apply(title, 42, 600, 1.07f);
+        title.setLetterSpacing(0);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        add(title, 16);
-        description = text("", 15, 0xFFB9BDC5);
-        description.setGravity(Gravity.START);
-        description.setTypeface(getResources().getFont(R.font.matter_regular));
-        description.setId(R.id.onboarding_description);
-        description.setLineSpacing(dp(5), 1f);
-        description.setMinHeight(dp(64));
-        add(description, 0);
-
-        // Swipe is supplementary: every action is also a labelled native button.
-        View.OnTouchListener swipe = (view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                downX = event.getX(); downY = event.getY(); return true;
-            }
-            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                float dx = event.getX() - downX;
-                if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(event.getY() - downY)) {
-                    show(Math.max(0, Math.min(2, page + (dx < 0 ? 1 : -1))), true);
-                } else view.performClick();
-                return true;
-            }
-            return true;
-        };
-        stage.setOnTouchListener(swipe);
-        stage.setOnClickListener(v -> {});
+        title.setPadding(dp(10), dp(20), dp(10), dp(21));
+        content.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        questions = column();
+        questions.setPadding(dp(10), 0, dp(10), 0);
+        content.addView(questions, new LinearLayout.LayoutParams(-1, -2));
+        View gap = new View(this);
+        content.addView(gap, new LinearLayout.LayoutParams(1, dp(36), 2f));
         dots = new LinearLayout(this);
         dots.setGravity(Gravity.CENTER);
-        dots.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout navigation = new LinearLayout(this);
-        navigation.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams navigationParams = new LinearLayout.LayoutParams(-1, -2);
-        navigationParams.topMargin = dp(8);
-        shell.addView(navigation, navigationParams);
-        back = button("Назад");
-        back.setId(R.id.onboarding_back);
-        back.setOnClickListener(v -> show(page - 1, true));
-        navigation.addView(back, new LinearLayout.LayoutParams(0, -2, 1));
-        navigation.addView(dots, new LinearLayout.LayoutParams(0, dp(40), 1));
-        next = button("Далее");
-        next.setTextColor(0xFFF2F2F2);
-        next.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        next.setPadding(0, dp(14), 0, dp(14));
-        back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        back.setPadding(0, dp(14), 0, dp(14));
+        dots.setBackground(shape(0xFF292A2B, 30));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(-2, -2);
+        dotParams.gravity = Gravity.CENTER_HORIZONTAL;
+        dotParams.bottomMargin = dp(8);
+        content.addView(dots, dotParams);
+        Button next = new Button(this);
         next.setId(R.id.onboarding_next);
-        next.setOnClickListener(v -> { if (page < 2) show(page + 1, true); else finishIntro(); });
-        navigation.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
+        next.setText(R.string.entry_next);
+        next.setAllCaps(false);
+        next.setTextColor(0xFFFFFFFF);
+        FigmaEntryTypography.apply(next, 21, 600, 0);
+        next.setMinHeight(dp(70));
+        next.setMinimumHeight(dp(70));
+        next.setStateListAnimator(null);
+        next.setPadding(dp(20), dp(16), dp(20), dp(16));
+        next.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape(0xFF292A2B, 40), null));
+        next.setOnClickListener(v -> navigate(page + 1));
+        content.addView(next, new LinearLayout.LayoutParams(-1, -2));
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                scroll.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) controller.setSystemBarsAppearance(0,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else root.setFitsSystemWindows(true);
         setContentView(root);
-        show(page, false);
+        show();
     }
 
-    private void show(int index, boolean animate) {
-        page = index;
-        content.animate().cancel();
-        content.setAlpha(1); content.setTranslationX(0);
-        art.setImageResource(ART[page]);
-        title.setText(TITLES[page]); description.setText(COPY[page]);
-        next.setText(page == 2 ? "Начать" : "Далее");
-        back.setVisibility(page == 0 ? View.INVISIBLE : View.VISIBLE);
-        dots.removeAllViews();
-        dots.setContentDescription("Страница " + (page + 1) + " из 3");
-        next.setContentDescription((page == 2 ? "Начать" : "Далее") + ". Страница " + (page + 1) + " из 3");
-        for (int i = 0; i < 3; i++) {
-            View dot = new View(this);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(i == page ? 0xFFE0E4E8 : 0xFF45484C); shape.setCornerRadius(dp(1)); dot.setBackground(shape);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(14), dp(2));
-            params.setMargins(dp(3), 0, dp(3), 0); dots.addView(dot, params);
+    private String key() { return page == 0 ? "role" : "device_power"; }
+
+    private void show() {
+        preferences.edit().putInt("page", page).putBoolean("complete", false).apply();
+        questions.removeAllViews();
+        TextView question = text(getString(page == 0 ? R.string.entry_role_question : R.string.entry_device_question), 20);
+        question.setId(R.id.onboarding_description);
+        question.setPadding(0, 0, 0, dp(8));
+        questions.addView(question);
+        RadioGroup choices = new RadioGroup(this);
+        String key = key();
+        int selected = preferences.getInt(key + "_choice", -1);
+        for (int i = 0; i < ANSWERS[page].length; i++) {
+            RadioButton choice = new RadioButton(this);
+            choice.setId(View.generateViewId());
+            choice.setTag(i);
+            choice.setText(ANSWER_LABELS[page][i]);
+            choice.setTextColor(0xFFFFFFFF);
+            FigmaEntryTypography.apply(choice, 20, 400, 1.07f);
+            choice.setGravity(Gravity.CENTER_VERTICAL);
+            choice.setMinHeight(dp(39));
+            choice.setPadding(0, dp(5), 0, dp(5));
+            android.graphics.drawable.StateListDrawable indicator = new android.graphics.drawable.StateListDrawable();
+            GradientDrawable checked = shape(0xFF36A4F5, 5);
+            checked.setSize(dp(29), dp(29));
+            checked.setStroke(dp(3), 0xFFB9E2FF);
+            GradientDrawable empty = shape(0xFF1D1D1D, 5);
+            empty.setSize(dp(29), dp(29));
+            empty.setStroke(dp(3), 0xFF343434);
+            indicator.addState(new int[]{android.R.attr.state_checked}, checked);
+            indicator.addState(new int[]{}, empty);
+            choice.setButtonDrawable(new android.graphics.drawable.InsetDrawable(indicator, 0, 0, dp(16), 0));
+            choice.setButtonTintList(null);
+            choices.addView(choice, new RadioGroup.LayoutParams(-1, -2));
+            choice.setChecked(i == selected);
         }
-        if (animate && ValueAnimator.areAnimatorsEnabled()) {
-            content.setAlpha(.2f); content.setTranslationX(dp(14));
-            content.animate().alpha(1).translationX(0).setDuration(240).start();
+        questions.addView(choices, new LinearLayout.LayoutParams(-1, -2));
+        other = new EditText(this);
+        other.setTextColor(0xFFFFFFFF);
+        other.setHintTextColor(0xFFBDBDBD);
+        FigmaEntryTypography.apply(other, 18, 400, 0);
+        other.setMinHeight(dp(48));
+        other.setHint(page == 0 ? R.string.entry_custom_option_hint : R.string.entry_other_answer_hint);
+        other.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        other.setPadding(dp(16), dp(12), dp(16), dp(12));
+        other.setBackground(shape(0xFF303030, 16));
+        other.setText(preferences.getString(key + "_other", ""));
+        other.setVisibility(selected == 3 ? View.VISIBLE : View.GONE);
+        other.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                preferences.edit().putString(key + "_other", s.toString()).apply();
+            }
+            public void afterTextChanged(Editable value) {}
+        });
+        questions.addView(other, new LinearLayout.LayoutParams(-1, -2));
+        choices.setOnCheckedChangeListener((group, id) -> {
+            RadioButton choice = group.findViewById(id);
+            if (choice == null) return;
+            int index = (Integer) choice.getTag();
+            preferences.edit().putInt(key + "_choice", index).putString(key, ANSWERS[page][index]).apply();
+            other.setVisibility(index == 3 ? View.VISIBLE : View.GONE);
+        });
+        EntryNavigation.dots(dots, page, this::navigate);
+    }
+
+    private boolean validAnswer() {
+        int selection = preferences.getInt(key() + "_choice", -1);
+        if (selection < 0) {
+            Toast.makeText(this, R.string.entry_choose_answer, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (selection == 3 && other.getText().toString().trim().isEmpty()) {
+            other.setError(getString(R.string.entry_enter_answer));
+            other.requestFocus();
+            return false;
+        }
+        return true;
+    }
+
+    private void navigate(int target) {
+        if (isFinishing() || page == target) return;
+        if (target > page && !validAnswer()) return;
+        ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(other.getWindowToken(), 0);
+        if (target < 2 || page == 0) {
+            page = Math.min(target, 1);
+            show();
+            scroll.smoothScrollTo(0, 0);
+            if (target == 2 && !validAnswer()) return;
+        }
+        if (target == 2) {
+            preferences.edit().putBoolean("complete", true).apply();
+            startActivity(new Intent(this, MainActivity.class).putExtra("from_onboarding", true));
+            finish();
         }
     }
-    private void finishIntro() {
-        getSharedPreferences("onboarding", MODE_PRIVATE).edit().putBoolean("complete", true).apply();
-        startActivity(new Intent(this, MainActivity.class)); finish();
-    }
+
+    private void back() { if (page > 0) navigate(page - 1); else finish(); }
     @android.annotation.SuppressLint("GestureBackNavigation")
-    @Override public void onBackPressed() { if (page > 0) show(page - 1, true); else super.onBackPressed(); }
+    @Override public void onBackPressed() { back(); }
     @Override protected void onSaveInstanceState(Bundle out) { out.putInt("page", page); super.onSaveInstanceState(out); }
-    @Override protected void onResume() { super.onResume(); if (glow != null) glow.setHostResumed(true); }
-    @Override protected void onPause() { if (glow != null) glow.setHostResumed(false); super.onPause(); }
     private LinearLayout column() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v; }
-    private TextView text(String value, int size, int color) {
-        TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color);
-        v.setTypeface(getResources().getFont(R.font.matter_medium)); v.setGravity(Gravity.CENTER); v.setIncludeFontPadding(false); return v;
+    private TextView text(String value, int size) {
+        TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(0xFFFFFFFF);
+        FigmaEntryTypography.apply(v, size, 400, 1.07f); return v;
     }
-    private void add(View view, int bottom) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(bottom); content.addView(view, p);
-    }
-    private Button button(String label) {
-        Button v = new Button(this); v.setText(label); v.setTextSize(14); v.setAllCaps(false);
-        v.setTypeface(getResources().getFont(R.font.matter_medium)); v.setTextColor(0xFFCBCED4);
-        v.setMinHeight(dp(52)); v.setMinimumHeight(dp(52)); v.setPadding(dp(16), dp(14), dp(16), dp(14));
-        GradientDrawable shape = new GradientDrawable(); shape.setColor(0x001D1D1D); shape.setCornerRadius(dp(4));
-        v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3380BFF0), shape, null));
-        v.setStateListAnimator(null); return v;
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable v = new GradientDrawable(); v.setColor(color); v.setCornerRadius(dp(radius)); return v;
     }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 }

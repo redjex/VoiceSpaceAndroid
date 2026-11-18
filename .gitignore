@@ -3,7 +3,31 @@
 local.properties
 auth.properties
 server/node_modules/
-server/.env
+.env
+.env.*
+!.env.example
 server/data/
 *.sqlite*
 hs_err_pid*.log
+
+# Local release credentials and signed output
+key.properties
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.apk
+*.apk.idsig
+*.aab
+
+# Local tooling and design scratch exports
+.idea/
+*.iml
+__pycache__/
+*.pyc
+/opencode.json
+/Iphone-en*.png
+/design/assets/Frame 2147238018.png

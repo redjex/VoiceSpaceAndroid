@@ -5,6 +5,7 @@ import android.app.Activity;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.media.MediaMetadataRetriever;
@@ -23,7 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Authenticated, local-first recording workspace. No microphone use before a user tap. */
-public final class RecordingsActivity extends Activity implements RecordingsView.Actions {
+public final class RecordingsActivity extends Activity implements RecordingsView.Actions, AppLanguage.Listener {
     private static final int MICROPHONE = 41, IMPORT = 42;
     private final Handler handler = new Handler(Looper.getMainLooper());
     // Process-wide serial ownership: rotation cannot start a second native job over the first.
@@ -34,6 +35,9 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     private RecordingStore store;
     private RecordingsView workspace;
     private PcmRecorder recorder;
+    private LiveTranscriber live;
+    private RecordingStore.Entry liveEntry;
+    private boolean liveFailed;
     private RecordingStore.Entry active;
     private android.media.MediaPlayer player;
     private String playingId;
@@ -51,18 +55,31 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         @Override public void run() {
             if (recorder == null) return;
             if (!recorder.isRecording()) { finishRecording(); return; }
-            render(); handler.postDelayed(this, 250);
+            if (workspace != null) workspace.updateElapsed(recorder.elapsedMs());
+            handler.postDelayed(this, 250);
         }
     };
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(AppLanguage.wrap(base));
+    }
+
+    @Override public void onAppLanguageChanged() {
+        if (workspace != null) {
+            workspace.setModelStatus(speechModels.storageSummary());
+            workspace.refreshLanguage();
+            render();
+        }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        getWindow().setStatusBarColor(0xFFFFFFFF);
-        getWindow().setNavigationBarColor(0xFFFFFFFF);
+        getWindow().setStatusBarColor(0xFF1D1D1D);
+        getWindow().setNavigationBarColor(0xFF1D1D1D);
         TextView loading = new TextView(this);
-        loading.setText("Открываем записи…"); loading.setGravity(android.view.Gravity.CENTER);
-        loading.setTextColor(0xFF656970); loading.setBackgroundColor(0xFFFFFFFF);
+        loading.setText(R.string.op_opening_recordings); loading.setGravity(android.view.Gravity.CENTER);
+        loading.setTextColor(0xFF99999F); loading.setBackgroundColor(0xFF1D1D1D);
         setContentView(loading);
         if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
@@ -70,7 +87,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 });
         localMode = getIntent().getBooleanExtra("local_mode", false);
         if (localMode) {
-            openWorkspace("device", "Без аккаунта · только на устройстве");
+            openWorkspace("device", getString(R.string.op_local_account));
             return;
         }
         auth = new AuthController(new AuthClient(this), new AuthController.Listener() {
@@ -82,21 +99,21 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 String id = user.optString("id");
                 if (id.isEmpty()) { returnToLogin(); return; }
                 openWorkspace(id, user.optString("name", ""));
+                workspace.setAccountAvatarUrl(user.isNull("avatarUrl") ? null : user.optString("avatarUrl", null));
             }
             @Override public void signedOut() { returnToLogin(); }
             @Override public void error(String code) {
                 if ("unauthorized".equals(code)) { returnToLogin(); return; }
-                new MaterialAlertDialogBuilder(RecordingsActivity.this).setTitle("Не удалось открыть аккаунт")
-                        .setMessage("Проверьте подключение и попробуйте ещё раз.")
-                        .setPositiveButton("Повторить", (dialog, which) -> auth.restore())
-                        .setNegativeButton("Закрыть", (dialog, which) -> finish()).show();
+                new MaterialAlertDialogBuilder(RecordingsActivity.this).setTitle(R.string.op_account_error)
+                        .setMessage(R.string.op_check_connection)
+                        .setPositiveButton(R.string.op_retry, (dialog, which) -> auth.restore())
+                        .setNegativeButton(R.string.op_close, (dialog, which) -> finish()).show();
             }
         });
     }
     private void openWorkspace(String owner, String name) {
         store = new RecordingStore(this, owner, localMode);
-        if (!speechWorkerRunning) store.recoverInterrupted();
-        entries = store.list();
+        entries = speechWorkerRunning ? store.list() : store.recoverInterrupted();
         workspace = new RecordingsView(this, name, this);
         workspace.setLocalMode(localMode);
         speechModels = new SpeechModels(this);
@@ -131,19 +148,71 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     private void startRecording() {
         if (store == null || recorder != null) return;
-        active = store.create("Новая запись", ".wav");
+        if (!speechModels.ready()) { models(); return; }
+        if (speechWorkerRunning) { message(getString(R.string.op_models_busy), getString(R.string.op_wait_processing)); return; }
+        active = store.create(getString(R.string.op_new_recording), ".wav");
         active.status = "recording";
         recorder = new PcmRecorder();
         try {
             store.save(active);
             recorder.start(new File(active.audioPath));
+            startLive(active, recorder);
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             render(); handler.post(meter);
         } catch (Exception error) {
             try { recorder.stop(); } catch (Exception ignored) { }
             new File(active.audioPath).delete(); recorder = null; active = null;
-            message("Микрофон недоступен", "Проверьте разрешение на запись и закройте другие приложения, использующие микрофон.");
+            message(getString(R.string.op_microphone_unavailable), getString(R.string.op_check_microphone));
         }
+    }
+    private void startLive(RecordingStore.Entry entry, PcmRecorder capture) {
+        liveFailed = false;
+        LiveTranscriber session = new LiveTranscriber(new File(entry.audioPath), capture::samplesAvailable);
+        live = session;
+        liveEntry = entry;
+        workspace.showLive(entry, getString(R.string.op_live_loading));
+        cancelRequested = false;
+        job = submitSpeech(() -> {
+            try {
+                java.util.concurrent.atomic.AtomicReference<LiveTranscriber.Update> pending = new java.util.concurrent.atomic.AtomicReference<>();
+                boolean[] speakerFailed = {false}; // UI-thread owned
+                session.runLive(speechModels.directory, snapshot -> {
+                    // Never queue a history of full snapshots if the UI is busy.
+                    if (pending.getAndSet(snapshot) != null) return;
+                    handler.post(() -> {
+                        LiveTranscriber.Update latest = pending.getAndSet(null);
+                        if (isDestroyed() || live != session) return;
+                        entry.segments = latest.segments; entry.speakerCount = latest.speakers;
+                        speakerFailed[0] = latest.speakerFailed;
+                        try { store.save(entry); }
+                        catch (Exception error) { liveFailed = true; }
+                        workspace.showLive(entry, latest.speakerFailed ? getString(R.string.op_live_text_only) : recorder != null
+                                ? getString(R.string.op_live_running)
+                                : getString(R.string.op_live_remaining));
+                    });
+                });
+                handler.post(() -> {
+                    if (isDestroyed() || live != session) return;
+                    live = null; liveEntry = null; working = false;
+                    entry.status = liveFailed || cancelRequested ? "failed" : entry.segments.isEmpty() ? "no_speech"
+                            : speakerFailed[0] || entry.speakerCount == 0 ? "speaker_error" : "completed";
+                    try { store.save(entry); } catch (Exception error) { message(getString(R.string.op_text_save_error), getString(R.string.op_text_save_detail)); }
+                    entries = store.list(); workspace.setBusy(false); render();
+                    workspace.showTranscript(entry);
+                });
+            } catch (Exception | OutOfMemoryError error) {
+                handler.post(() -> {
+                    if (isDestroyed() || live != session) return;
+                    liveFailed = true; live = null; liveEntry = null; working = false;
+                    workspace.setBusy(false);
+                    workspace.showLive(entry, getString(R.string.op_live_unavailable));
+                    if (recorder == null) {
+                        entry.status = "failed"; try { store.save(entry); } catch (Exception ignored) { }
+                        entries = store.list(); render(); workspace.showTranscript(entry);
+                    }
+                });
+            }
+        });
     }
     private void finishRecording() {
         handler.removeCallbacks(meter);
@@ -152,18 +221,27 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         RecordingStore.Entry saved = active;
         try {
             saved.durationMs = recorder.stop();
-            saved.status = "saved";
+            saved.status = live != null ? "processing" : liveFailed ? "failed" : "saved";
             store.save(saved);
             entries = store.list();
         } catch (Exception error) {
-            message("Сохранение прервано", "Аудиофайл оставлен на устройстве. При следующем открытии приложение попробует восстановить запись. Проверьте свободное место.");
-        } finally { recorder = null; active = null; render(); }
+            message(getString(R.string.op_save_interrupted), getString(R.string.op_save_recovery));
+        } finally {
+            recorder = null; active = null;
+            if (live != null) {
+                working = true; workspace.setBusy(true); live.finish();
+                workspace.showLive(saved, getString(R.string.op_finishing_transcription));
+            } else if (liveFailed) {
+                workspace.showTranscript(saved);
+            }
+            render();
+        }
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == MICROPHONE) {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startRecording();
-            else message("Нужен доступ к микрофону", "Разрешите запись в настройках приложения или импортируйте готовый аудиофайл.");
+            else message(getString(R.string.op_microphone_permission), getString(R.string.op_microphone_permission_detail));
         }
     }
     @Override public void importAudio() {
@@ -177,7 +255,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         Uri uri = data.getData(); importing = true;
         workspace.setBusy(true);
         worker.execute(() -> {
-            RecordingStore.Entry entry = store.create("Импортированная запись", ".audio");
+            RecordingStore.Entry entry = store.create(getString(R.string.op_imported_recording), ".audio");
             try {
                 try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
                     if (cursor != null && cursor.moveToFirst()) entry.title = cursor.getString(0);
@@ -200,27 +278,36 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 } finally { metadata.release(); }
                 store.save(entry);
                 java.util.List<RecordingStore.Entry> updated = store.list();
-                handler.post(() -> { importing = false; entries = updated; if (!isDestroyed()) { workspace.setBusy(false); render(); workspace.showTranscript(entry); } });
+                handler.post(() -> {
+                    importing = false; entries = updated;
+                    if (isDestroyed() || isFinishing()) return;
+                    workspace.setBusy(false); render(); workspace.showTranscript(entry);
+                    transcribe(entry.id);
+                });
             } catch (Exception error) {
                 new File(entry.audioPath).delete();
                 handler.post(() -> { importing = false; if (!isDestroyed()) {
                     workspace.setBusy(false);
-                    message("Не удалось импортировать аудио",
-                        "Не удалось прочитать или сохранить файл. Проверьте доступ к файлу и свободное место. Ограничения импорта: до 1 часа и 256 МБ.");
+                    message(getString(R.string.op_import_error), getString(R.string.op_import_error_detail));
                 } });
             }
         });
     }
     @Override public void signOut() {
-        if (localMode) {
-            message("Локальный режим", "Вход в аккаунт не требуется. Записи хранятся только на этом устройстве, отдельно от аккаунтов, и не отправляются на сервер. Интернет нужен для скачивания моделей. Удаление приложения удалит эти записи.");
+        if (working || importing || recorder != null) {
+            message(getString(R.string.op_operation_active), getString(R.string.op_account_wait));
             return;
         }
-        if (working || importing) { message("Идёт обработка", "Дождитесь завершения или отмените текущую операцию."); return; }
-        if (recorder != null) finishRecording();
-        new MaterialAlertDialogBuilder(this).setTitle("Выйти из аккаунта?")
-                .setMessage("Записи останутся на этом устройстве и будут доступны после входа в тот же аккаунт.")
-                .setPositiveButton("Выйти", (dialog, which) -> auth.logout()).setNegativeButton("Отмена", null).show();
+        if (localMode) {
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.op_sign_in_title)
+                    .setMessage(R.string.op_sign_in_detail)
+                    .setPositiveButton(R.string.op_sign_in, (dialog, which) -> returnToLogin())
+                    .setNegativeButton(R.string.op_cancel, null).show();
+            return;
+        }
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_sign_out_title)
+                .setMessage(R.string.op_sign_out_detail)
+                .setPositiveButton(R.string.op_sign_out, (dialog, which) -> auth.logout()).setNegativeButton(R.string.op_cancel, null).show();
     }
     @Override public void openRecording(String id) {
         if (recorder != null) return;
@@ -247,10 +334,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 });
                 player.setOnCompletionListener(done -> { if (done == player) releasePlayer(); });
                 player.setOnErrorListener((failed, what, extra) -> {
-                    releasePlayer(); message("Не удалось воспроизвести", "Формат аудио не поддерживается устройством."); return true;
+                    releasePlayer(); message(getString(R.string.op_playback_error), getString(R.string.op_audio_unsupported)); return true;
                 });
                 player.prepareAsync();
-            } catch (Exception error) { releasePlayer(); message("Не удалось воспроизвести", "Проверьте, что аудиофайл доступен."); }
+            } catch (Exception error) { releasePlayer(); message(getString(R.string.op_playback_error), getString(R.string.op_audio_unavailable)); }
             return;
         }
     }
@@ -261,18 +348,41 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     @Override public void transcribe(String id) {
         if (recorder != null || importing || working) return;
-        if (!speechModels.ready()) { models(); return; }
         RecordingStore.Entry selected = null;
         for (RecordingStore.Entry entry : entries) if (entry.id.equals(id)) { selected = entry; break; }
         if (selected == null) return;
-        if (selected.durationMs > 600000) { message("Запись длиннее 10 минут", "В первой версии локальная расшифровка поддерживает записи до 10 минут. Исходное аудио сохранено."); return; }
-        RecordingStore.Entry entry = selected;
-        showProgress("Обработка на устройстве", "Готовим модели…");
+        processRecording(selected, selected.hasCompleteText() ? selected.segments : null);
+    }
+    private void processRecording(RecordingStore.Entry selected, java.util.List<RecordingStore.Segment> speakerSource) {
+        if (!speechModels.ready()) { offerDownload(selected.id); return; }
+        RecordingStore.Entry preview = selected.snapshot();
+        RecordingStore.Entry entry = selected.snapshot();
+        working = true; cancelRequested = false; releasePlayer(); workspace.setBusy(true);
+        workspace.showTranscript(preview);
+        workspace.showLive(preview, getString(speakerSource == null ? R.string.op_preparing_models : R.string.op_separating_speakers));
         job = submitSpeech(() -> {
             try {
-                entry.status = "processing"; store.save(entry);
-                TranscriptionPipeline.process(entry, speechModels.directory, this::updateProgress);
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                java.util.function.Consumer<String> progress = status -> handler.post(() -> {
+                    if (!isDestroyed() && !cancelRequested) workspace.showLive(preview, status);
+                });
+                if (speakerSource != null) {
+                    entry.status = RecordedSpeakers.apply(entry, speakerSource, speechModels.directory, getCacheDir(), progress) ? "completed" : "speaker_error";
+                } else {
+                    entry.status = "processing"; store.save(entry);
+                    TranscriptionPipeline.process(this, entry, speechModels.directory, progress,
+                            segments -> {
+                                entry.segments = segments;
+                                handler.post(() -> {
+                                    if (isDestroyed() || cancelRequested) return;
+                                    preview.segments = segments;
+                                    workspace.showLive(preview, getString(R.string.op_transcribing));
+                                });
+                            });
+                }
+                if (cancelRequested || Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                if (entry.segments.isEmpty() && !selected.segments.isEmpty())
+                    throw new IllegalStateException("No replacement transcript");
+                if (speakerSource == null && !entry.segments.isEmpty() && entry.speakerCount == 0 && "completed".equals(entry.status)) entry.status = "speaker_error";
                 store.save(entry);
                 java.util.List<RecordingStore.Entry> updated = store.list();
                 handler.post(() -> {
@@ -280,7 +390,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     if (!isDestroyed()) { workspace.setBusy(false); render(); workspace.showTranscript(entry); }
                 });
             } catch (Exception | OutOfMemoryError error) {
-                entry.status = "failed";
+                if (speakerSource != null || !selected.segments.isEmpty()) {
+                    entry.segments = selected.segments; entry.speakerCount = selected.speakerCount;
+                }
+                entry.status = speakerSource == null ? "failed" : "speaker_error";
                 try { store.save(entry); } catch (Exception ignored) { }
                 handler.post(() -> {
                     closeProgress();
@@ -289,9 +402,8 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                         entries = store.list();
                         render();
                         workspace.showTranscript(entry);
-                        message(cancelRequested ? "Расшифровка отменена" : "Расшифровка не завершена",
-                                cancelRequested ? "Аудио сохранено. Вы можете запустить расшифровку снова."
-                                        : "Аудио сохранено. Попробуйте более короткую запись и закройте другие приложения. Моделям требуется много памяти; точность и скорость зависят от устройства.");
+                        message(getString(cancelRequested ? R.string.op_transcription_cancelled : R.string.op_transcription_incomplete),
+                                getString(cancelRequested ? R.string.op_transcription_retry : R.string.op_transcription_error_detail));
                     }
                 });
             }
@@ -299,26 +411,28 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     @Override public void models() {
         if (speechModels == null) return;
+        if (recorder != null || working || importing) return;
         if (speechModels.ready()) {
-            new MaterialAlertDialogBuilder(this).setTitle("Модели готовы")
-                    .setItems(new String[]{"О моделях", "Проверить файлы", "Лицензии"}, (dialog, which) -> {
-                        if (which == 0) message("Распознавание на устройстве", "GigaAM v3 E2E · русская речь\nNemotron-3 · до 8 спикеров (оценка)\n\nАудио не отправляется. Таймкоды приблизительные. Выберите запись и нажмите «Распознать».");
-                        else if (which == 1) { if (!working && !importing) downloadModels(); }
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.op_models_ready)
+                    .setItems(new String[]{getString(R.string.op_about_models), getString(R.string.op_verify_files), getString(R.string.op_licenses)}, (dialog, which) -> {
+                        if (which == 0) message(getString(R.string.op_on_device), getString(R.string.op_models_detail));
+                        else if (which == 1) { if (!working && !importing) downloadModels(null); }
                         else showLicenses();
                     })
-                    .setPositiveButton("Закрыть", null).show(); return;
+                    .setPositiveButton(R.string.op_close, null).show(); return;
         }
         if (working || importing || recorder != null) return;
-        new MaterialAlertDialogBuilder(this).setTitle("Включить расшифровку")
-                .setMessage("Русская речь и спикеры — на устройстве. Аудио не отправляется.\n\n"
-                        + "Скачать: " + SpeechModels.mb(speechModels.remainingBytes())
-                        + ". Дополнительно нужно 101 МБ свободного места.\nЗагрузка с Hugging Face; прерванную можно продолжить.")
-                .setPositiveButton(speechModels.remainingBytes() < speechModels.totalBytes() ? "Продолжить загрузку" : "Скачать · " + SpeechModels.mb(speechModels.totalBytes()), (dialog, which) -> downloadModels())
-                .setNeutralButton("Лицензии", (dialog, which) -> showLicenses())
-                .setNegativeButton("Позже", null).show();
+        offerDownload(null);
     }
-    private void downloadModels() {
-        showProgress("Загрузка моделей", "Подключаемся к Hugging Face…");
+    private void offerDownload(String recordingId) {
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_enable_transcription)
+                .setMessage(getString(R.string.op_download_detail, speechModels.localizedMb(speechModels.remainingBytes())))
+                .setPositiveButton(speechModels.remainingBytes() < speechModels.totalBytes() ? getString(R.string.op_resume_download) : getString(R.string.op_download_size, speechModels.localizedMb(speechModels.totalBytes())), (dialog, which) -> downloadModels(recordingId))
+                .setNeutralButton(R.string.op_licenses, (dialog, which) -> showLicenses())
+                .setNegativeButton(R.string.op_later, null).show();
+    }
+    private void downloadModels(String recordingId) {
+        showProgress(getString(R.string.op_downloading_models), getString(R.string.op_connecting));
         if (modelProgress != null) { modelProgress.setIndeterminate(false); modelProgress.setMax(100); }
         job = submitSpeech(() -> {
             try {
@@ -327,7 +441,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - last[0] > 250 || completed == total) {
                         last[0] = now;
-                        updateProgress(String.format(java.util.Locale.ROOT, "%d / %d МБ · %d%%", completed / 1000000, total / 1000000, completed * 100 / total));
+                        updateProgress(getString(R.string.op_download_progress, completed / 1000000, total / 1000000, completed * 100 / total));
                         handler.post(() -> {
                             if (modelProgress != null) modelProgress.setProgress((int) (completed * 100 / total));
                         });
@@ -335,7 +449,11 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 });
                 handler.post(() -> {
                     closeProgress();
-                    if (!isDestroyed()) { workspace.setBusy(false); workspace.setModelsReady(true); workspace.setModelStatus(speechModels.storageSummary()); render(); message("Модели загружены", "Теперь откройте запись и нажмите «Распознать»."); }
+                    if (!isDestroyed() && !isFinishing()) {
+                        workspace.setBusy(false); workspace.setModelsReady(true); workspace.setModelStatus(speechModels.storageSummary()); render();
+                        if (recordingId != null) transcribe(recordingId);
+                        else message(getString(R.string.op_models_downloaded), getString(R.string.op_models_downloaded_detail));
+                    }
                 });
             } catch (Exception error) {
                 handler.post(() -> {
@@ -343,9 +461,9 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     if (!isDestroyed()) {
                         workspace.setBusy(false);
                         workspace.setModelStatus(speechModels.storageSummary());
-                        message(cancelRequested ? "Загрузка приостановлена" : "Загрузка не завершена",
-                                cancelRequested ? "Скачанная часть сохранена. Продолжите загрузку с главного экрана."
-                                        : error.getMessage() == null ? "Не удалось скачать модели. Проверьте подключение и повторите." : error.getMessage());
+                        message(getString(cancelRequested ? R.string.op_download_paused : R.string.op_download_incomplete),
+                                cancelRequested ? getString(R.string.op_download_resume_detail)
+                                        : error.getMessage() == null ? getString(R.string.op_download_error) : error.getMessage());
                     }
                 });
             }
@@ -365,10 +483,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         progressText = new TextView(this); progressText.setText(initial); progressText.setPadding(0, padding, 0, 0);
         content.addView(progressText);
         progressDialog = new MaterialAlertDialogBuilder(this).setTitle(title).setView(content)
-                .setCancelable(false).setNegativeButton("Отменить", null).create();
+                .setCancelable(false).setNegativeButton(R.string.op_cancel_operation, null).create();
         progressDialog.show();
         progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
-            progressText.setText("Отменяем операцию… Текущий расчёт может занять некоторое время.");
+            progressText.setText(R.string.op_cancelling);
             progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
             cancelJob();
         });
@@ -384,8 +502,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     private void cancelJob() {
         cancelRequested = true;
+        if (live != null) live.cancel();
         Thread running = jobThread; if (running != null) running.interrupt();
     }
+    @Override public void cancelTranscription() { cancelJob(); }
     private void updateProgress(String text) {
         handler.post(() -> { if (!cancelRequested && !isDestroyed() && progressText != null) progressText.setText(text); });
     }
@@ -407,11 +527,11 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     text.append(new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)).append("\n\n");
                 }
             }
-            message("Лицензии моделей и runtime", text.toString());
-        } catch (Exception error) { message("Лицензии", "GigaAM: MIT · github.com/salute-developers/GigaAM\nNemotron: OpenMDW-1.1 · openmdw.ai/license/1-1/\nONNX Runtime: MIT · github.com/microsoft/onnxruntime"); }
+            message(getString(R.string.op_model_licenses), text.toString());
+        } catch (Exception error) { message(getString(R.string.op_licenses), "GigaAM: MIT · github.com/salute-developers/GigaAM\nNemotron: OpenMDW-1.1 · openmdw.ai/license/1-1/\nONNX Runtime: MIT · github.com/microsoft/onnxruntime"); }
     }
     private void message(String title, String message) {
-        if (!isFinishing() && !isDestroyed()) new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton("Понятно", null).show();
+        if (!isFinishing() && !isDestroyed()) new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton(R.string.op_ok, null).show();
     }
     @Override protected void onResume() {
         super.onResume();
@@ -429,6 +549,13 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         handler.removeCallbacks(meter);
         closeProgress();
         cancelJob();
+        // Rotation/back while draining: preserve the last displayed text and expose retry
+        // immediately, even if native inference takes a little longer to unwind.
+        if (liveEntry != null) {
+            liveEntry.status = "failed";
+            try { store.save(liveEntry); } catch (Exception ignored) { }
+            live = null; liveEntry = null;
+        }
         if (auth != null) auth.destroy(); super.onDestroy();
     }
     @android.annotation.SuppressLint("GestureBackNavigation")

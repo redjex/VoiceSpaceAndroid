@@ -35,12 +35,19 @@ final class SpeechModels {
     final File directory;
     private final String[][] manifest;
     private final ConnectionFactory connections;
+    private final String mirror;
+    private Context context;
     SpeechModels(Context context) {
         this(new File(context.getNoBackupFilesDir(), "speech-compact-v2"), FILES,
-                url -> (HttpURLConnection) url.openConnection());
+                url -> (HttpURLConnection) url.openConnection(), BuildConfig.MODEL_BASE_URL);
+        this.context = context.getApplicationContext();
     }
     // Tiny manifests and injected connections exercise the real installer in Android tests.
     SpeechModels(File directory, String[][] manifest, ConnectionFactory connections) {
+        this(directory, manifest, connections, "");
+    }
+    SpeechModels(File directory, String[][] manifest, ConnectionFactory connections, String mirror) {
+        this.mirror = mirror;
         this.directory = directory; this.manifest = manifest; this.connections = connections;
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IllegalStateException("Cannot create model directory");
     }
@@ -64,8 +71,12 @@ final class SpeechModels {
         }
         return remaining;
     }
-    String storageSummary() { return "Пакет " + mb(totalBytes()) + " · свободно " + mb(directory.getUsableSpace()); }
-    static String mb(long bytes) { return String.format(Locale.ROOT, "%d МБ", (bytes + 999999) / 1000000); }
+    private String text(int id, Object... args) {
+        // The file/connection-only constructor is also used by installer tests without a UI context.
+        return context == null ? "Model operation: " + id : AppLanguage.wrap(context).getString(id, args);
+    }
+    String storageSummary() { return text(R.string.op_storage_summary, localizedMb(totalBytes()), localizedMb(directory.getUsableSpace())); }
+    String localizedMb(long bytes) { return text(R.string.op_megabytes, (bytes + 999999) / 1000000); }
     void download(Progress progress) throws Exception {
         checkSpace(remainingBytes());
         long completed = 0, total = totalBytes();
@@ -80,27 +91,8 @@ final class SpeechModels {
             if (partial.length() > expected) Files.delete(partial.toPath());
             checkSpace(expected - partial.length());
             final long base = completed;
-            IOException last = null;
-            for (int attempt = 0; attempt < 3; attempt++) {
-                interrupted();
-                try {
-                    transfer(spec, partial, (bytes, ignored) -> progress.update(base + bytes, total));
-                    last = null; break;
-                } catch (IOException network) {
-                    last = network;
-                    // DNS failures are cached by Android. Immediate retries only repeat the
-                    // same failure (and can multiply the resolver's long timeout).
-                    Log.w("SpeechModels", "Download failed: " + spec[0] + ", attempt " + (attempt + 1), network);
-                    if (network instanceof UnknownHostException) break;
-                }
-            }
-            if (last != null) throw new IOException("Не удалось скачать «" + spec[0] + "». Проверьте интернет. "
-                    + "Скачанная часть сохранена — загрузку можно продолжить.\n" + failureDetail(last), last);
+            downloadVerified(spec, partial, (bytes, ignored) -> progress.update(base + bytes, total));
             interrupted();
-            if (partial.length() != expected || !spec[2].equals(hash(partial))) {
-                Files.deleteIfExists(partial.toPath());
-                throw new IOException("Файл «" + spec[0] + "» не прошёл проверку SHA-256. Повторите загрузку; повреждённая часть удалена.");
-            }
             Files.move(partial.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             completed += expected; progress.update(completed, total);
         }
@@ -113,48 +105,87 @@ final class SpeechModels {
             marker.finishWrite(output);
         } catch (Exception error) { if (output != null) marker.failWrite(output); throw error; }
     }
-    private static String failureDetail(IOException error) {
+    private String failureDetail(IOException error) {
         if (error instanceof UnknownHostException)
-            return "Не удалось определить адрес сервера моделей (DNS). Проверьте DNS, VPN и подключение устройства. "
-                    + "В Android Emulator проверьте DNS эмулятора и перезапустите его с рабочим -dns-server.\n"
-                    + error.getMessage();
+            return text(R.string.op_dns_error, error.getMessage());
         return error.getMessage();
     }
-    private void transfer(String[] spec, File partial, Progress progress) throws Exception {
-        long expected = Long.parseLong(spec[1]), offset = partial.length();
-        if (offset == expected) return;
-        // Fresh resolver URLs avoid stale signed CDN redirects cached by proxies.
-        URL url = new URL(spec[3] + spec[0] + "?download=true&request=" + System.currentTimeMillis());
-        HttpURLConnection connection = connections.open(url);
-        connection.setConnectTimeout(20000); connection.setReadTimeout(20000);
-        connection.setRequestProperty("Accept-Encoding", "identity");
-        if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
-        try {
-            int status = connection.getResponseCode();
-            if (status != 200 && status != 206) throw new IOException("Сервер моделей: HTTP " + status);
+    void downloadVerified(String[] spec, File partial, Progress progress) throws Exception {
+        IOException last = null;
+        long expected = Long.parseLong(spec[1]);
+        for (int attempt = mirror.isEmpty() ? 0 : -1; attempt < 3; attempt++) {
+            interrupted();
+            String address = attempt < 0 ? mirror + spec[0]
+                    : spec[3] + spec[0] + "?download=true&request=" + System.currentTimeMillis();
+            try {
+                String actual = partial.length() == expected ? hash(partial)
+                        : transfer(new URL(address), expected, partial, progress);
+                if (spec[2].equals(actual)) return;
+                Files.deleteIfExists(partial.toPath());
+                throw new IOException(text(R.string.op_checksum_error, spec[0]));
+            } catch (IOException error) {
+                last = error;
+                if (context != null) Log.w("SpeechModels", "Download failed: " + spec[0], error);
+                if (attempt >= 0 && error instanceof UnknownHostException) break;
+            }
+        }
+        throw new IOException(text(R.string.op_file_download_error, spec[0], failureDetail(last)), last);
+    }
+    private String transfer(URL url, long expected, File partial, Progress progress) throws Exception {
+        long offset = partial.length();
+        for (int redirects = 0; redirects <= 8; redirects++) {
+            interrupted();
+            if (!"https".equals(url.getProtocol())) throw new IOException("HTTPS required");
+            HttpURLConnection connection = connections.open(url);
+            try {
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(20000); connection.setReadTimeout(20000);
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
+                int status = connection.getResponseCode();
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null) throw new IOException("Missing redirect location");
+                    url = new URL(url, location);
+                    continue;
+                }
+                return receive(connection, status, offset, expected, partial, progress);
+            } finally { connection.disconnect(); }
+        }
+        throw new IOException("Too many HTTPS redirects");
+    }
+    private String receive(HttpURLConnection connection, int status, long offset, long expected,
+            File partial, Progress progress) throws Exception {
+            if (status != 200 && status != 206) throw new IOException(text(R.string.op_http_error, status));
             if (status == 206) {
                 String range = connection.getHeaderField("Content-Range");
                 if (!("bytes " + offset + "-" + (expected - 1) + "/" + expected).equals(range))
-                    throw new IOException("Сервер вернул некорректный диапазон загрузки");
+                    throw new IOException(text(R.string.op_range_error));
             } else offset = 0; // Ignored Range: truncate, never append a second full file.
-            checkSpace(expected - offset);
+            checkSpace(expected - partial.length()); // A 200 replaces the existing prefix.
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            if (offset > 0) digestFile(partial, digest);
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(partial, offset > 0)) {
                 byte[] bytes = new byte[65536]; int count; long received = offset;
+                long lastUpdate = System.nanoTime();
                 progress.update(received, expected);
                 while ((count = input.read(bytes)) != -1) {
                     interrupted();
-                    if (received + count > expected) throw new IOException("Размер файла больше ожидаемого");
-                    output.write(bytes, 0, count); received += count; progress.update(received, expected);
+                    if (received + count > expected) throw new IOException(text(R.string.op_file_too_large));
+                    output.write(bytes, 0, count); digest.update(bytes, 0, count); received += count;
+                    long now = System.nanoTime();
+                    if (now - lastUpdate >= 100_000_000L) {
+                        progress.update(received, expected); lastUpdate = now;
+                    }
                 }
+                if (received != expected) throw new IOException(text(R.string.op_connection_interrupted));
                 output.getFD().sync();
-                if (received != expected) throw new IOException("Соединение прервано");
+                return hex(digest.digest());
             }
-        } finally { connection.disconnect(); }
     }
     private void checkSpace(long required) throws IOException {
         if (directory.getUsableSpace() < required + RESERVE)
-            throw new IOException("Недостаточно места. Свободно: " + mb(directory.getUsableSpace())
-                    + ". Для загрузки нужно ещё " + mb(required) + " и " + mb(RESERVE) + " запаса. Освободите место и повторите.");
+            throw new IOException(text(R.string.op_space_error, localizedMb(directory.getUsableSpace()), localizedMb(required), localizedMb(RESERVE)));
     }
     private String manifestStamp() throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -166,11 +197,14 @@ final class SpeechModels {
     }
     private static String hash(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        digestFile(file, digest);
+        return hex(digest.digest());
+    }
+    private static void digestFile(File file, MessageDigest digest) throws Exception {
         try (FileInputStream input = new FileInputStream(file)) {
             byte[] bytes = new byte[65536]; int count;
             while ((count = input.read(bytes)) != -1) { interrupted(); digest.update(bytes, 0, count); }
         }
-        return hex(digest.digest());
     }
     private static String hex(byte[] bytes) {
         StringBuilder value = new StringBuilder();

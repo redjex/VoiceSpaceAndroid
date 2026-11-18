@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Browser OIDC coordinator; a session is accepted only after a successful server /me. */
+/** Browser OIDC coordinator; identity comes from a successful server exchange or /me. */
 final class AuthController {
     interface Listener {
         void openBrowser(String url);
@@ -22,7 +22,27 @@ final class AuthController {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean resumed, destroyed, running;
     private int generation;
+    private String verifiedToken;
+    private JSONObject verifiedUser;
+    private static String handoffToken, handoffUser;
+    private static long handoffDeadline;
     private final Runnable poll = this::restore;
+
+    // Single-use, process-local handoff of a just-completed server check. Never persisted.
+    void prepareHandoff() {
+        synchronized (AuthController.class) {
+            handoffToken = verifiedToken;
+            handoffUser = verifiedUser == null ? null : verifiedUser.toString();
+            handoffDeadline = android.os.SystemClock.elapsedRealtime() + 10000;
+        }
+    }
+    private static synchronized JSONObject consumeHandoff(String token) throws Exception {
+        String user = token.equals(handoffToken)
+                && android.os.SystemClock.elapsedRealtime() < handoffDeadline ? handoffUser : null;
+        handoffToken = handoffUser = null;
+        return user == null ? null : new JSONObject(user);
+    }
+    private static synchronized void clearHandoff() { handoffToken = handoffUser = null; }
 
     AuthController(AuthClient client, Listener listener) { this.client = client; this.listener = listener; }
     void resume() { resumed = true; restore(); }
@@ -61,6 +81,14 @@ final class AuthController {
             return () -> listener.openBrowser(response.optString("authorizationUrl"));
         });
     }
+    void retry(String provider) {
+        // A failed network request must not discard a browser approval or an existing session.
+        execute(() -> {
+            JSONObject state = client.load();
+            return state.has("requestId") || state.has("token")
+                    ? this::restore : () -> begin(provider);
+        });
+    }
     void restore() {
         if (!resumed || BuildConfig.AUTH_BASE_URL.isEmpty()) return;
         execute(() -> {
@@ -87,11 +115,25 @@ final class AuthController {
                 };
                 state = new JSONObject().put("token", result.getString("token"));
                 client.save(state);
+                JSONObject exchangedUser = result.optJSONObject("user");
+                if (exchangedUser != null && !exchangedUser.optString("id").isEmpty()) {
+                    String token = state.getString("token");
+                    return () -> {
+                        verifiedToken = token; verifiedUser = exchangedUser;
+                        listener.signedIn(exchangedUser);
+                    };
+                }
             }
             if (!state.has("token")) return listener::signedOut;
             try {
-                JSONObject user = client.request("/me", null, state.getString("token")).getJSONObject("user");
-                return () -> listener.signedIn(user);
+                String token = state.getString("token");
+                JSONObject handedOff = consumeHandoff(token);
+                JSONObject user = handedOff != null ? handedOff
+                        : client.request("/me", null, token).getJSONObject("user");
+                return () -> {
+                    verifiedToken = token; verifiedUser = user;
+                    listener.signedIn(user);
+                };
             } catch (AuthClient.AuthError error) {
                 if ("unauthorized".equals(error.getMessage())) client.clear();
                 throw error;
@@ -99,6 +141,7 @@ final class AuthController {
         });
     }
     void cancel() {
+        clearHandoff(); verifiedToken = null; verifiedUser = null;
         // Work is serial: queued clear wins even if an exchange is in progress.
         generation++;
         main.removeCallbacks(poll);
@@ -115,6 +158,7 @@ final class AuthController {
         listener.signedOut();
     }
     void logout() {
+        clearHandoff(); verifiedToken = null; verifiedUser = null;
         execute(() -> {
             JSONObject state = client.load();
             if (state.has("token")) {

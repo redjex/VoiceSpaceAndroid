@@ -9,19 +9,23 @@ import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.FloatBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
-/** CPU inference for onnx-community/Nemotron-3-Diarization-ONNX (FP32).
- * Both model.onnx and model.onnx_data must retain their original names in modelDir.
+/** CPU inference for onnx-community/Nemotron-3-Diarization-ONNX (pinned quantized model or FP32).
+ * The graph and its external data sidecar must retain their original names in modelDir.
  *
  * Inspected community model.onnx SHA-256 (2026-11-14):
  * 12a7c98fc1ee6ec98ea728c7ffd9fcf6b245f3c9c1ea9f7c2a7cc47c023e3f9d.
@@ -42,8 +46,8 @@ import java.util.function.Consumer;
  * tie ordering and float32 arithmetic can produce different tied cache selections.
  * No full-weight Android inference/quality/performance validation is implied.
  *
- * Memory: ~398MB weights plus ORT activations/arena and caller's full PCM array.
- * Frontend/cache working memory is bounded by chunk size, not recording length.
+ * Memory: ~120MB quantized weights (~398MB for FP32) plus ORT activations. When reading a file,
+ * only the returned turns grow with recording length; PCM, features and cache are chunk-bounded.
  * Call off UI thread. Interrupt the worker to cancel: checks surround native runs;
  * an in-flight ORT call uses setTerminate on close(), or completes before interrupt
  * is observed. close() is safe from another thread and releases native state once
@@ -52,6 +56,8 @@ import java.util.function.Consumer;
 public final class NemotronDiarizer implements AutoCloseable {
     private static final int HIDDEN = 512, SPEAKERS = 8, FACTOR = 8;
     private static final int CHUNK = 340, RIGHT = 40, FIFO = 40, CACHE = 264, UPDATE = 300;
+    // 2.56s commit stride and 640ms lookahead. See tests/live-diar for the 24/16 comparison.
+    private static final int LIVE_CHUNK = 32, LIVE_RIGHT = 8;
     private final OrtEnvironment environment;
     private OrtSession session;
     private final NemotronFrontend frontend = new NemotronFrontend();
@@ -74,7 +80,7 @@ public final class NemotronDiarizer implements AutoCloseable {
         String name = new File(modelDir, "model_quantized.onnx").isFile() ? "model_quantized.onnx" : "model.onnx";
         File graph = new File(modelDir, name), data = new File(modelDir, name + "_data");
         if (!graph.isFile() || !data.isFile()) throw new IllegalArgumentException(
-                "Nemotron requires model.onnx and model.onnx_data in " + modelDir);
+                "Nemotron requires " + name + " and " + name + "_data in " + modelDir);
         environment = OrtEnvironment.getEnvironment(); // process-wide shared environment: never close it here
         try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
             options.setIntraOpNumThreads(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors())));
@@ -112,29 +118,107 @@ public final class NemotronDiarizer implements AutoCloseable {
 
     public List<Turn> diarize(float[] mono16k, Consumer<String> progress) throws Exception {
         if (mono16k == null) throw new IllegalArgumentException("mono16k is null");
+        return diarize(mono16k.length, (start, count) -> frontend.extract(mono16k, (int) start, count), progress);
+    }
+
+    /** Diarize a finalized, headerless, signed little-endian PCM16 mono 16 kHz file. */
+    public List<Turn> diarize(File pcm16leMono16k, Consumer<String> progress) throws Exception {
+        try (RandomAccessFile pcm = new RandomAccessFile(pcm16leMono16k, "r")) {
+            long bytes = pcm.length();
+            if ((bytes & 1) != 0) throw new IOException("Incomplete PCM16 sample");
+            long samples = bytes / 2;
+            return diarize(samples, (start, count) -> frontend.extract(pcm, samples, start, count), progress);
+        }
+    }
+
+    private interface FeatureSource { float[] extract(long start, int count) throws IOException; }
+
+    /** Follow one fresh PcmRecorder file. finished must become true only after the final write.
+     * Listener runs on the inference thread, and receives a detached, sorted cumulative snapshot.
+     * An active turn ends at the processed frontier and may extend in later snapshots. */
+    public void follow(File wav, BooleanSupplier finished, Consumer<List<Turn>> listener) throws Exception {
+        follow(wav, finished, listener, LIVE_CHUNK, LIVE_RIGHT);
+    }
+
+    void follow(File wav, BooleanSupplier finished, Consumer<List<Turn>> listener, int chunk, int right) throws Exception {
+        follow(wav, finished, listener, chunk, right, null);
+    }
+
+    // Synchronous, read-only view of committed frames for desktop calibration (no copies on-device).
+    interface FrameObserver { void accept(float[] logits, int offset, int frames) throws IOException; }
+    void follow(File wav, BooleanSupplier finished, Consumer<List<Turn>> listener, int chunk, int right,
+                FrameObserver observer) throws Exception {
+        synchronized (runLock) {
+            while (!wav.isFile()) {
+                checkCancelled();
+                if (finished.getAsBoolean() && !wav.isFile()) throw new IOException("Recording file missing");
+                Thread.sleep(50);
+            }
+            try (RandomAccessFile input = new RandomAccessFile(wav, "r")) {
+                Stream stream = new Stream();
+                stream.observer = observer;
+                long start = 0, previousBytes = 0;
+                while (true) {
+                    checkCancelled();
+                    boolean done = finished.getAsBoolean();
+                    long bytes = input.length(); // live header is 44 zero bytes, rewritten only at stop
+                    if (bytes < previousBytes || (done && (bytes < 44 || (bytes & 1) != 0)))
+                        throw new IOException("Truncated recorder WAV");
+                    previousBytes = bytes;
+                    long samples = Math.max(0, bytes - 44) / 2;
+                    // Don't pad a temporary EOF: even the last lookahead mel needs its full STFT window.
+                    long needed = ((start + chunk + right) * FACTOR - 1) * NemotronFrontend.HOP
+                            + NemotronFrontend.WINDOW / 2;
+                    if (!done && samples < needed) { Thread.sleep(50); continue; }
+                    long valid = samples / NemotronFrontend.HOP;
+                    boolean last = done && (start + chunk) * FACTOR >= valid;
+                    if (start * FACTOR < valid) {
+                        stream.step(start, chunk, right, samples, (f, n) -> frontend.extract(input, 44, samples, f, n), !last);
+                    }
+                    start += chunk;
+                    listener.accept(stream.snapshot(last ? samples / 16 : start * FACTOR * 10));
+                    if (last) return;
+                }
+            }
+        }
+    }
+
+    private List<Turn> diarize(long samples, FeatureSource source, Consumer<String> progress) throws Exception {
         synchronized (runLock) {
             checkCancelled();
-            List<Turn> turns = new ArrayList<>();
-            if (mono16k.length == 0) return turns;
-            State state = new State(); // once per recording, NEVER once per chunk
-            int validFeatures = mono16k.length / NemotronFrontend.HOP;
-            int totalFeatures = validFeatures + 1; // public frontend retains one zero, masked terminal frame
-            int totalEmbeds = (totalFeatures + FACTOR - 1) / FACTOR;
-            long[] starts = new long[SPEAKERS]; Arrays.fill(starts, -1);
-            long durationMs = mono16k.length * 1000L / 16000;
-            for (int start = 0; start < totalEmbeds; start += CHUNK) {
+            Stream stream = new Stream();
+            long validFeatures = samples / NemotronFrontend.HOP;
+            for (long start = 0; start * FACTOR < validFeatures; start += CHUNK) {
                 checkCancelled();
-                int count = Math.min(CHUNK, totalEmbeds - start);
-                int inputEmbeds = Math.min(count + RIGHT, totalEmbeds - start);
-                int featureCount = Math.min(inputEmbeds * FACTOR, totalFeatures - start * FACTOR);
-                float[] features = frontend.extract(mono16k, start * FACTOR, featureCount);
+                if (progress != null) progress.accept("Diarization " + (start * FACTOR * 100L / validFeatures) + "%");
+                stream.step(start, CHUNK, RIGHT, samples, source, (start + CHUNK) * FACTOR < validFeatures);
+            }
+            checkCancelled();
+            if (progress != null) progress.accept("Diarization 100%");
+            return stream.snapshot(samples / 16);
+        }
+    }
+
+    private final class Stream {
+        FrameObserver observer;
+        final State state = new State();
+        final List<Turn> turns = new ArrayList<>();
+        final long[] starts = new long[SPEAKERS];
+        Stream() { Arrays.fill(starts, -1); }
+
+        void step(long start, int chunk, int right, long samples, FeatureSource source, boolean needCache) throws Exception {
+                long durationMs = samples / 16, validFeatures = samples / NemotronFrontend.HOP;
+                long totalFeatures = validFeatures + 1, totalEmbeds = (totalFeatures + FACTOR - 1) / FACTOR;
+                int count = (int) Math.min(chunk, totalEmbeds - start);
+                int inputEmbeds = (int) Math.min(count + right, totalEmbeds - start);
+                int featureCount = (int) Math.min(inputEmbeds * FACTOR, totalFeatures - start * FACTOR);
+                float[] features = source.extract(start * FACTOR, featureCount);
                 float[] cached = concat(state.embeds, state.fifo);
                 int cachedFrames = cached.length / HIDDEN;
                 long[] mask = new long[cachedFrames + inputEmbeds];
                 Arrays.fill(mask, 0, cachedFrames, 1);
                 for (int i = 0; i < inputEmbeds; i++)
                     mask[cachedFrames + i] = (start + i) * FACTOR < validFeatures ? 1 : 0;
-                if (progress != null) progress.accept("Diarization " + (start * 100L / totalEmbeds) + "%");
                 try (OnnxTensor x = OnnxTensor.createTensor(environment, FloatBuffer.wrap(features),
                             new long[]{1, featureCount, 128});
                      OnnxTensor c = OnnxTensor.createTensor(environment, FloatBuffer.wrap(cached),
@@ -144,12 +228,13 @@ public final class NemotronDiarizer implements AutoCloseable {
                      OrtSession.RunOptions run = new OrtSession.RunOptions()) {
                     Map<String, OnnxTensor> inputs = new HashMap<>();
                     inputs.put("input_features", x); inputs.put("cached_embeds", c); inputs.put("attention_mask", m);
-                    synchronized (this) { checkCancelled(); activeRun = run; }
-                    try (OrtSession.Result result = session.run(inputs, run)) {
+                    synchronized (NemotronDiarizer.this) { checkCancelled(); activeRun = run; }
+                    try (OrtSession.Result result = needCache ? session.run(inputs, run)
+                            : session.run(inputs, Collections.singleton("logits"), run)) {
                         checkCancelled();
                         float[] logits = tensor(result, "logits", (cachedFrames + inputEmbeds) * FACTOR * SPEAKERS);
-                        float[] chunk = tensor(result, "chunk_embeds", inputEmbeds * HIDDEN);
-                        float[] silence = tensor(result, "silence_embeds", HIDDEN);
+                        if (observer != null) observer.accept(logits, cachedFrames * FACTOR * SPEAKERS,
+                                (int)Math.min(count * FACTOR, validFeatures - start * FACTOR));
                         for (int f = 0; f < count * FACTOR && start * FACTOR + f < validFeatures; f++) {
                             long time = (start * FACTOR + f) * 10L;
                             for (int s = 0; s < SPEAKERS; s++) {
@@ -162,18 +247,21 @@ public final class NemotronDiarizer implements AutoCloseable {
                                 }
                             }
                         }
-                        state.update(chunk, logits, silence, mask, count, cachedFrames);
+                        if (needCache) state.update(tensor(result, "chunk_embeds", inputEmbeds * HIDDEN),
+                                logits, tensor(result, "silence_embeds", HIDDEN), mask, count, cachedFrames);
                     } finally {
-                        synchronized (this) { activeRun = null; }
+                        synchronized (NemotronDiarizer.this) { activeRun = null; }
                     }
                 }
-            }
+        }
+
+        List<Turn> snapshot(long durationMs) {
+            List<Turn> out = new ArrayList<>(turns.size() + SPEAKERS);
+            for (Turn t : turns) out.add(new Turn(t.startMs, t.endMs, t.speaker));
             for (int s = 0; s < SPEAKERS; s++) if (starts[s] >= 0)
-                turns.add(new Turn(starts[s], durationMs, s + 1));
-            turns.sort(Comparator.comparingLong((Turn t) -> t.startMs).thenComparingInt(t -> t.speaker));
-            checkCancelled();
-            if (progress != null) progress.accept("Diarization 100%");
-            return turns;
+                out.add(new Turn(starts[s], durationMs, s + 1));
+            out.sort(Comparator.comparingLong((Turn t) -> t.startMs).thenComparingInt(t -> t.speaker));
+            return out;
         }
     }
 

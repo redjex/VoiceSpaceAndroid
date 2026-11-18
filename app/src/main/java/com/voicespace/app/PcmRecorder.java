@@ -21,6 +21,7 @@ final class PcmRecorder {
     boolean isRecording() { return running; }
     long elapsedMs() { return samples * 1000 / 16000; }
     float amplitude() { return amplitude; }
+    long samplesAvailable() { return samples; }
 
     @SuppressLint("MissingPermission")
     void start(File file) throws Exception {
@@ -31,12 +32,18 @@ final class PcmRecorder {
                 AudioFormat.ENCODING_PCM_16BIT, Math.max(minimum * 2, 8192));
         if (audio.getState() != AudioRecord.STATE_INITIALIZED) { audio.release(); audio = null; throw new IllegalStateException("Microphone unavailable"); }
         target = file; samples = 0; amplitude = 0; failure = null;
-        try { audio.startRecording(); }
+        try {
+            // Both model workers may open the file as soon as start returns.
+            try (RandomAccessFile output = new RandomAccessFile(file, "rw")) {
+                output.setLength(0); output.write(header(0));
+            }
+            audio.startRecording();
+        }
         catch (Exception error) { audio.release(); audio = null; throw error; }
         running = true;
         thread = new Thread(() -> {
             try (RandomAccessFile output = new RandomAccessFile(file, "rw")) {
-                output.setLength(0); output.write(new byte[44]);
+                output.seek(44);
                 short[] buffer = new short[2048];
                 byte[] bytes = new byte[4096];
                 while (running && samples < 16000L * 60 * 60) {

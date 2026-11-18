@@ -6,15 +6,18 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.Arrays;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 
 /** Platform decoding, mono downmix and windowed-sinc antialiased resampling to 16 kHz. */
 final class AudioDecoder {
-    private static final int MAX_SAMPLES = 16000 * 60 * 10;
-    static float[] decode(String path) throws Exception {
+    static void decode(String path, File pcm16le) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
-        try {
+        try (FileOutputStream stream = new FileOutputStream(pcm16le)) {
+            Samples samples = new Samples(stream);
             extractor.setDataSource(path);
             MediaFormat format = null;
             for (int track = 0; track < extractor.getTrackCount(); track++) {
@@ -23,13 +26,10 @@ final class AudioDecoder {
                 if (mime != null && mime.startsWith("audio/")) { extractor.selectTrack(track); format = candidate; break; }
             }
             if (format == null) throw new IllegalArgumentException("No audio track");
-            if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > 600000000L)
-                throw new IllegalArgumentException("Transcription currently limited to 10 minutes");
             String mime = format.getString(MediaFormat.KEY_MIME);
-            if ("audio/raw".equals(mime)) return decodeRaw(extractor, format);
+            if ("audio/raw".equals(mime)) { decodeRaw(extractor, format, samples); return; }
             codec = MediaCodec.createDecoderByType(mime);
             codec.configure(format, null, null, 0); codec.start();
-            Samples samples = new Samples();
             int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
             int encoding = AudioFormat.ENCODING_PCM_16BIT;
             boolean inputEnded = false, outputEnded = false;
@@ -65,14 +65,13 @@ final class AudioDecoder {
                 }
                 if (android.os.SystemClock.elapsedRealtime() - lastProgress > 30000) throw new IllegalStateException("Audio decoder stalled");
             }
-            return samples.result();
+            samples.finish();
         } finally {
             if (codec != null) { try { codec.stop(); } catch (Exception ignored) { } codec.release(); }
             extractor.release();
         }
     }
-    private static float[] decodeRaw(MediaExtractor extractor, MediaFormat format) throws Exception {
-        Samples output = new Samples();
+    private static void decodeRaw(MediaExtractor extractor, MediaFormat format, Samples output) throws Exception {
         ByteBuffer buffer = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN);
         int encoding = format.containsKey(MediaFormat.KEY_PCM_ENCODING) ? format.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
         while (true) {
@@ -82,22 +81,35 @@ final class AudioDecoder {
             output.append(buffer, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), format.getInteger(MediaFormat.KEY_SAMPLE_RATE), encoding);
             extractor.advance();
         }
-        return output.result();
+        output.finish();
     }
     static final class Samples {
-        private float[] values = new float[16000 * 30];
-        private int size;
+        private final OutputStream stream;
+        private final byte[] block = new byte[16384];
+        private int used;
+        private long size;
+        Samples(OutputStream stream) { this.stream = stream; }
         private long frames;
-        private double next;
-        private final float[] ring = new float[64];
+        // Next source position in units of 1/16000 input frame: no accumulated phase drift.
+        private long next;
+        private int radius;
+        private float[] ring;
         private float[][] kernels;
         private int sampleRate;
-        void append(ByteBuffer pcm, int channels, int rate, int encoding) {
+        void append(ByteBuffer pcm, int channels, int rate, int encoding) throws IOException {
             if (channels < 1 || channels > 8 || rate < 8000 || rate > 192000) throw new IllegalArgumentException("Unsupported audio format");
             int bytes = encoding == AudioFormat.ENCODING_PCM_FLOAT ? 4 : encoding == AudioFormat.ENCODING_PCM_16BIT ? 2 : encoding == AudioFormat.ENCODING_PCM_8BIT ? 1 : 0;
             if (bytes == 0) throw new IllegalArgumentException("Unsupported PCM encoding");
             if (pcm.remaining() % (channels * bytes) != 0) throw new IllegalArgumentException("Incomplete PCM frame");
-            if (sampleRate == 0) { sampleRate = rate; if (rate != 16000) kernels = kernels(rate); }
+            if (sampleRate == 0) {
+                sampleRate = rate;
+                if (rate != 16000) {
+                    // Keep the transition band in output Hz; fixed 32 input taps leak
+                    // ultrasonic content into the speech band at 96/192 kHz.
+                    radius = Math.max(16, (rate + 999) / 1000);
+                    ring = new float[2 * radius + 1]; kernels = kernels(rate, radius);
+                }
+            }
             if (sampleRate != rate) throw new IllegalArgumentException("Audio sample rate changed mid-stream");
             while (pcm.remaining() >= channels * bytes) {
                 float mono = 0;
@@ -108,43 +120,48 @@ final class AudioDecoder {
                 // Native recordings already have the model rate: preserve samples exactly.
                 if (rate == 16000) { add(mono); continue; }
                 ring[(int) (frames % ring.length)] = mono; frames++;
-                while (next + 16 < frames) emit();
+                while (next / 16000 + radius < frames) emit();
             }
         }
-        private void emit() {
-            long center = (long) next;
-            int phase = Math.min(1023, (int) ((next - center) * 1024));
+        private void emit() throws IOException {
+            long center = next / 16000;
+            int phase = (int) ((next % 16000) * 1024 / 16000);
             double value = 0;
-            for (int tap = 0; tap < 32; tap++) {
-                long frame = center + tap - 15;
-                if (frame >= 0 && frame < frames) value += ring[(int) (frame % ring.length)] * kernels[phase][tap];
+            long first = Math.max(0, center - radius + 1), end = Math.min(frames, center + radius + 1);
+            int index = (int) (first % ring.length), tap = (int) (first - center + radius - 1);
+            float[] kernel = kernels[phase];
+            for (long frame = first; frame < end; frame++) {
+                value += ring[index++] * kernel[tap++];
+                if (index == ring.length) index = 0;
             }
-            add((float) Math.max(-1, Math.min(1, value))); next += sampleRate / 16000.0;
+            add((float) Math.max(-1, Math.min(1, value))); next += sampleRate;
         }
-        private void add(float value) {
-            if (size >= MAX_SAMPLES) throw new IllegalArgumentException("Transcription currently limited to 10 minutes");
-            if (size == values.length) values = Arrays.copyOf(values, Math.min(MAX_SAMPLES, values.length * 2));
-            values[size++] = value;
+        private void add(float value) throws IOException {
+            int sample = Math.min(32767, Math.round(value * 32768f));
+            block[used++] = (byte) sample;
+            block[used++] = (byte) (sample >> 8);
+            size++;
+            if (used == block.length) { stream.write(block); used = 0; }
         }
-        private static float[][] kernels(int rate) {
-            float[][] result = new float[1024][32];
+        private static float[][] kernels(int rate, int radius) {
+            float[][] result = new float[1024][2 * radius];
             double cutoff = Math.min(1, 16000.0 / rate) * .94;
             for (int phase = 0; phase < result.length; phase++) {
                 double sum = 0;
-                for (int tap = 0; tap < 32; tap++) {
-                    double x = tap - 15 - phase / 1024.0;
+                for (int tap = 0; tap < 2 * radius; tap++) {
+                    double x = tap - (radius - 1) - phase / 1024.0;
                     double sinc = Math.abs(x) < 1e-9 ? cutoff : Math.sin(Math.PI * cutoff * x) / (Math.PI * x);
-                    double window = .5 + .5 * Math.cos(Math.PI * x / 16);
+                    double window = .5 + .5 * Math.cos(Math.PI * x / radius);
                     result[phase][tap] = (float) (sinc * window); sum += result[phase][tap];
                 }
-                for (int tap = 0; tap < 32; tap++) result[phase][tap] /= sum;
+                for (int tap = 0; tap < 2 * radius; tap++) result[phase][tap] /= sum;
             }
             return result;
         }
-        float[] result() {
-            while (sampleRate > 0 && next < frames) emit();
+        void finish() throws IOException {
+            while (sampleRate > 0 && next < frames * 16000L) emit();
             if (size < 1600) throw new IllegalArgumentException("Audio is empty or too short");
-            return Arrays.copyOf(values, size);
+            stream.write(block, 0, used); used = 0;
         }
     }
 }

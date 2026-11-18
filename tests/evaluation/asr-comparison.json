@@ -1,0 +1,316 @@
+{
+  "metrics": {
+    "baseline": {
+      "899": {
+        "S": 27,
+        "I": 45,
+        "D": 3,
+        "ref": 428,
+        "edits": 75,
+        "seconds": 184.02,
+        "elapsed": 15.0406717,
+        "clips": 1
+      },
+      "MChJmJ1jLo0": {
+        "D": 4,
+        "S": 15,
+        "I": 10,
+        "ref": 388,
+        "edits": 29,
+        "seconds": 184.66,
+        "elapsed": 15.4224545,
+        "clips": 1
+      },
+      "podlodka": {
+        "ref": 1165,
+        "edits": 90,
+        "seconds": 486.5096875,
+        "elapsed": 42.8702638,
+        "clips": 20,
+        "I": 26,
+        "S": 53,
+        "D": 11
+      },
+      "radio-t": {
+        "S": 21,
+        "D": 8,
+        "I": 22,
+        "ref": 430,
+        "edits": 51,
+        "seconds": 180.5,
+        "elapsed": 15.2092962,
+        "clips": 1
+      },
+      "standup": {
+        "S": 47,
+        "I": 75,
+        "D": 6,
+        "ref": 342,
+        "edits": 128,
+        "seconds": 183.42,
+        "elapsed": 14.548377700000001,
+        "clips": 1
+      },
+      "asr_calls_2_val": {
+        "S": 97,
+        "ref": 646,
+        "edits": 144,
+        "seconds": 224.37962500000003,
+        "elapsed": 19.574733699999992,
+        "clips": 100,
+        "D": 27,
+        "I": 20
+      },
+      "public_youtube700_val": {
+        "ref": 512,
+        "edits": 80,
+        "seconds": 196.5399374999999,
+        "elapsed": 16.1711742,
+        "clips": 100,
+        "S": 58,
+        "I": 8,
+        "D": 14
+      }
+    },
+    "selected": {
+      "899": {
+        "S": 25,
+        "D": 14,
+        "I": 32,
+        "ref": 428,
+        "edits": 71,
+        "seconds": 184.02,
+        "elapsed": 13.359089800000001,
+        "clips": 1
+      },
+      "MChJmJ1jLo0": {
+        "D": 4,
+        "S": 15,
+        "I": 9,
+        "ref": 388,
+        "edits": 28,
+        "seconds": 184.66,
+        "elapsed": 12.486236801,
+        "clips": 1
+      },
+      "podlodka": {
+        "ref": 1165,
+        "edits": 88,
+        "seconds": 486.5096875,
+        "elapsed": 23.138133607,
+        "clips": 20,
+        "I": 23,
+        "S": 51,
+        "D": 14
+      },
+      "radio-t": {
+        "S": 20,
+        "D": 13,
+        "I": 16,
+        "ref": 430,
+        "edits": 49,
+        "seconds": 180.5,
+        "elapsed": 8.734816,
+        "clips": 1
+      },
+      "standup": {
+        "S": 45,
+        "I": 72,
+        "D": 6,
+        "ref": 342,
+        "edits": 123,
+        "seconds": 183.42,
+        "elapsed": 9.0433646,
+        "clips": 1
+      },
+      "asr_calls_2_val": {
+        "S": 96,
+        "ref": 646,
+        "edits": 141,
+        "seconds": 224.37962500000003,
+        "elapsed": 11.833144289000005,
+        "clips": 100,
+        "D": 28,
+        "I": 17
+      },
+      "public_youtube700_val": {
+        "ref": 512,
+        "edits": 80,
+        "seconds": 196.5399374999999,
+        "elapsed": 10.585507896000003,
+        "clips": 100,
+        "S": 58,
+        "I": 8,
+        "D": 14
+      }
+    },
+    "whisper": {
+      "899": {
+        "I": 47,
+        "S": 51,
+        "D": 6,
+        "ref": 428,
+        "edits": 104,
+        "seconds": 184.02,
+        "elapsed": 92.4221978999999,
+        "clips": 1
+      },
+      "MChJmJ1jLo0": {
+        "I": 19,
+        "S": 34,
+        "D": 9,
+        "ref": 388,
+        "edits": 62,
+        "seconds": 184.66,
+        "elapsed": 108.19069809999974,
+        "clips": 1
+      }
+    },
+    "confirm-baseline": {
+      "898": {
+        "I": 37,
+        "S": 23,
+        "D": 19,
+        "ref": 386,
+        "edits": 79,
+        "seconds": 182.28,
+        "elapsed": 13.461918500000001,
+        "clips": 1
+      },
+      "UyjYUQVDVlI": {
+        "S": 28,
+        "I": 95,
+        "D": 3,
+        "ref": 345,
+        "edits": 126,
+        "seconds": 183.51,
+        "elapsed": 12.4741789,
+        "clips": 1
+      }
+    },
+    "confirm-selected": {
+      "898": {
+        "I": 28,
+        "S": 22,
+        "D": 24,
+        "ref": 386,
+        "edits": 74,
+        "seconds": 182.28,
+        "elapsed": 13.469205,
+        "clips": 1
+      },
+      "UyjYUQVDVlI": {
+        "S": 31,
+        "I": 84,
+        "D": 3,
+        "ref": 345,
+        "edits": 118,
+        "seconds": 183.51,
+        "elapsed": 12.358599100000001,
+        "clips": 1
+      }
+    }
+  },
+  "new_clips": {
+    "baseline": [
+      {
+        "id": "holdout/899.wav",
+        "sha256": "12e01cfe922b4f9d351cd2a68203dfa08d4e7a069633e75c24cb1e58d7bbc300",
+        "hyp_hash": "302a45ed0a4d026771f84c3d78256050d211eebf7305223c1dc46fdfee85429b",
+        "ref_hash": "9fe83b07102ce457a5c2bedebee233dbeedea515c62de6ef8faa462fe8d24b34",
+        "S": 27,
+        "D": 3,
+        "I": 45
+      },
+      {
+        "id": "holdout/MChJmJ1jLo0.wav",
+        "sha256": "fe9611d508521fd7d95368c1c2fbafd2c0e8e2ec3c42bf54a0af9c45b86dd264",
+        "hyp_hash": "f696b691dfcddb568b7872145ffa10e754625bd45bc234a34267e8403dd1a12e",
+        "ref_hash": "b0f079cafecd9c8c2645a130f0d604356f7b3015b752d8166c7c4c65d28c336e",
+        "S": 15,
+        "D": 4,
+        "I": 10
+      }
+    ],
+    "selected": [
+      {
+        "id": "holdout/899.wav",
+        "sha256": "12e01cfe922b4f9d351cd2a68203dfa08d4e7a069633e75c24cb1e58d7bbc300",
+        "hyp_hash": "cacfd829cc46bcec4a1bce1751e496fd50b564263d27b64ee866e4c1014c1dc7",
+        "ref_hash": "9fe83b07102ce457a5c2bedebee233dbeedea515c62de6ef8faa462fe8d24b34",
+        "S": 25,
+        "D": 14,
+        "I": 32
+      },
+      {
+        "id": "holdout/MChJmJ1jLo0.wav",
+        "sha256": "fe9611d508521fd7d95368c1c2fbafd2c0e8e2ec3c42bf54a0af9c45b86dd264",
+        "hyp_hash": "5f4bf2b2dfe5adbfaaa4d2c1605789e41f128fb5f2c3d48ca78760958f869e9d",
+        "ref_hash": "b0f079cafecd9c8c2645a130f0d604356f7b3015b752d8166c7c4c65d28c336e",
+        "S": 15,
+        "D": 4,
+        "I": 9
+      }
+    ],
+    "whisper": [
+      {
+        "id": "holdout/899.wav",
+        "sha256": "12e01cfe922b4f9d351cd2a68203dfa08d4e7a069633e75c24cb1e58d7bbc300",
+        "hyp_hash": "11b43121f8bda02043f5497558913cef9fc2cfd5292d987af48b76ff424334ac",
+        "ref_hash": "9fe83b07102ce457a5c2bedebee233dbeedea515c62de6ef8faa462fe8d24b34",
+        "S": 51,
+        "D": 6,
+        "I": 47
+      },
+      {
+        "id": "holdout/MChJmJ1jLo0.wav",
+        "sha256": "fe9611d508521fd7d95368c1c2fbafd2c0e8e2ec3c42bf54a0af9c45b86dd264",
+        "hyp_hash": "0304598f22c199d88c73d362085ae84896e726bc3d8da63504d1c15864178de1",
+        "ref_hash": "b0f079cafecd9c8c2645a130f0d604356f7b3015b752d8166c7c4c65d28c336e",
+        "S": 34,
+        "D": 9,
+        "I": 19
+      }
+    ],
+    "confirm-baseline": [
+      {
+        "id": "confirmation/898.wav",
+        "sha256": "0713534c3f3b653480d83039c7f982dca8bae0e979e54692e7e9014975555bc3",
+        "hyp_hash": "4a69daf758b97485df73968bcf3b726a41dc1274609ca2908c748e83f49b5d39",
+        "ref_hash": "d57a568f747e7d12a80409a41f5b77879f76800eb2a80d9eb3ae725699f0a271",
+        "S": 23,
+        "D": 19,
+        "I": 37
+      },
+      {
+        "id": "confirmation/UyjYUQVDVlI.wav",
+        "sha256": "f6e1d1bcb5b86bb4b4fd682444ef8aed0acdc607b012ef723ab6d43666881cb9",
+        "hyp_hash": "df86f06f7f9cafaa725ff66ecee847518d84f6116e998bbf3e4e72df43ab2c44",
+        "ref_hash": "3271ec3e07c691ecbdd4204aa6a1c8b2a18e43ef78d059b45a24e2f6a8f5920c",
+        "S": 28,
+        "D": 3,
+        "I": 95
+      }
+    ],
+    "confirm-selected": [
+      {
+        "id": "confirmation/898.wav",
+        "sha256": "0713534c3f3b653480d83039c7f982dca8bae0e979e54692e7e9014975555bc3",
+        "hyp_hash": "184c6ec2e9f5776eee6a5db5aa1c0b9a6968b9aae814f02ce2896943525607cc",
+        "ref_hash": "d57a568f747e7d12a80409a41f5b77879f76800eb2a80d9eb3ae725699f0a271",
+        "S": 22,
+        "D": 24,
+        "I": 28
+      },
+      {
+        "id": "confirmation/UyjYUQVDVlI.wav",
+        "sha256": "f6e1d1bcb5b86bb4b4fd682444ef8aed0acdc607b012ef723ab6d43666881cb9",
+        "hyp_hash": "25a10445dd4eb815fa092f47f7cb1c7cab923c9c0a330161d64bd464d8f80504",
+        "ref_hash": "3271ec3e07c691ecbdd4204aa6a1c8b2a18e43ef78d059b45a24e2f6a8f5920c",
+        "S": 31,
+        "D": 3,
+        "I": 84
+      }
+    ]
+  }
+}

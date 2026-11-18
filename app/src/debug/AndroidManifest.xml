@@ -1,5 +1,3 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <activity android:name=".WorkspacePreviewActivity" android:exported="false" android:theme="@style/Theme.VoiceSpace.Workspace" />
-    </application>
+    <application android:networkSecurityConfig="@xml/debug_network_security" />
 </manifest>

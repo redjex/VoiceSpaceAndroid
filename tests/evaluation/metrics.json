@@ -1,0 +1,50 @@
+{
+  "asr": {
+    "asr_calls_2_val": {
+      "clips": 100,
+      "ref_words": 646,
+      "edits": 144,
+      "WER": 0.22291021671826625,
+      "seconds": 224.379625
+    },
+    "public_youtube700_val": {
+      "clips": 100,
+      "ref_words": 512,
+      "edits": 80,
+      "WER": 0.15625,
+      "seconds": 196.5399375
+    },
+    "podlodka": {
+      "clips": 20,
+      "ref_words": 1165,
+      "edits": 90,
+      "WER": 0.07725321888412018,
+      "seconds": 486.5096875
+    },
+    "radio-t": {
+      "clips": 1,
+      "ref_words": 430,
+      "edits": 51,
+      "WER": 0.1186046511627907,
+      "seconds": 180.5
+    },
+    "standup": {
+      "clips": 1,
+      "ref_words": 342,
+      "edits": 128,
+      "WER": 0.3742690058479532,
+      "seconds": 183.42
+    }
+  },
+  "diarization": {
+    "radio-t/900.wav": {
+      "ref_speakers": 2,
+      "hyp_speakers": 2,
+      "ref_speaker_sec": 158.25,
+      "miss_sec": 4.77,
+      "false_alarm_sec": 14.83,
+      "confusion_sec": 1.03,
+      "DER": 0.13036334913112163
+    }
+  }
+}

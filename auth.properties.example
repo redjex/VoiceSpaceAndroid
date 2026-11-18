@@ -1,3 +1,5 @@
 # Copy to auth.properties. No provider secrets belong in this file or the APK.
 # Debug emulator: http://10.0.2.2:8787
 AUTH_BASE_URL=https://auth.example.com
+# Defaults to <HTTPS AUTH_BASE_URL>/models/. Set empty for upstream only.
+# MODEL_BASE_URL=https://cdn.example.com/models/
