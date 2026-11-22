@@ -13,11 +13,13 @@ import java.io.OutputStream;
 
 /** Platform decoding, mono downmix and windowed-sinc antialiased resampling to 16 kHz. */
 final class AudioDecoder {
-    static void decode(String path, File pcm16le) throws Exception {
+    static void decode(String path, File pcm16le) throws Exception { decode(path, pcm16le, null); }
+    /** With a feed, samples are announced as soon as they are on disk so a reader can follow the file. */
+    static void decode(String path, File pcm16le, PcmChunks.Feed feed) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         try (FileOutputStream stream = new FileOutputStream(pcm16le)) {
-            Samples samples = new Samples(stream);
+            Samples samples = new Samples(stream, feed);
             extractor.setDataSource(path);
             MediaFormat format = null;
             for (int track = 0; track < extractor.getTrackCount(); track++) {
@@ -26,6 +28,8 @@ final class AudioDecoder {
                 if (mime != null && mime.startsWith("audio/")) { extractor.selectTrack(track); format = candidate; break; }
             }
             if (format == null) throw new IllegalArgumentException("No audio track");
+            if (feed != null && format.containsKey(MediaFormat.KEY_DURATION))
+                feed.expect(format.getLong(MediaFormat.KEY_DURATION) * 16 / 1000);
             String mime = format.getString(MediaFormat.KEY_MIME);
             if ("audio/raw".equals(mime)) { decodeRaw(extractor, format, samples); return; }
             codec = MediaCodec.createDecoderByType(mime);
@@ -74,28 +78,36 @@ final class AudioDecoder {
     private static void decodeRaw(MediaExtractor extractor, MediaFormat format, Samples output) throws Exception {
         ByteBuffer buffer = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN);
         int encoding = format.containsKey(MediaFormat.KEY_PCM_ENCODING) ? format.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
+        int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
         while (true) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             buffer.clear(); int count = extractor.readSampleData(buffer, 0); if (count < 0) break;
             buffer.position(0); buffer.limit(count);
-            output.append(buffer, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), format.getInteger(MediaFormat.KEY_SAMPLE_RATE), encoding);
+            output.append(buffer, channels, rate, encoding);
             extractor.advance();
         }
         output.finish();
     }
     static final class Samples {
+        private static final int PIECE = 4096;
         private final OutputStream stream;
+        private final PcmChunks.Feed feed;
         private final byte[] block = new byte[16384];
         private int used;
         private long size;
-        Samples(OutputStream stream) { this.stream = stream; }
+        Samples(OutputStream stream) { this(stream, null); }
+        Samples(OutputStream stream, PcmChunks.Feed feed) { this.stream = stream; this.feed = feed; }
         private long frames;
-        // Next source position in units of 1/16000 input frame: no accumulated phase drift.
-        private long next;
+        // Next source position is center + fraction/16000 input frames: no accumulated phase drift.
+        private long center, origin;
+        private int fraction, filled;
         private int radius;
-        private float[] ring;
+        private float[] history;
         private float[][] kernels;
         private int sampleRate;
+        private final float[] values = new float[PIECE];
+        private short[] shorts;
+        private byte[] bytes8;
         void append(ByteBuffer pcm, int channels, int rate, int encoding) throws IOException {
             if (channels < 1 || channels > 8 || rate < 8000 || rate > 192000) throw new IllegalArgumentException("Unsupported audio format");
             int bytes = encoding == AudioFormat.ENCODING_PCM_FLOAT ? 4 : encoding == AudioFormat.ENCODING_PCM_16BIT ? 2 : encoding == AudioFormat.ENCODING_PCM_8BIT ? 1 : 0;
@@ -107,41 +119,57 @@ final class AudioDecoder {
                     // Keep the transition band in output Hz; fixed 32 input taps leak
                     // ultrasonic content into the speech band at 96/192 kHz.
                     radius = Math.max(16, (rate + 999) / 1000);
-                    ring = new float[2 * radius + 1]; kernels = kernels(rate, radius);
+                    history = new float[2 * radius + 1 + PIECE]; kernels = kernels(rate, radius);
                 }
             }
             if (sampleRate != rate) throw new IllegalArgumentException("Audio sample rate changed mid-stream");
-            while (pcm.remaining() >= channels * bytes) {
-                float mono = 0;
-                for (int channel = 0; channel < channels; channel++) mono += encoding == AudioFormat.ENCODING_PCM_FLOAT ? pcm.getFloat()
-                        : encoding == AudioFormat.ENCODING_PCM_16BIT ? pcm.getShort() / 32768f : ((pcm.get() & 255) - 128) / 128f;
-                if (!Float.isFinite(mono)) throw new IllegalArgumentException("Non-finite PCM sample");
-                mono = Math.max(-1, Math.min(1, mono / channels));
-                // Native recordings already have the model rate: preserve samples exactly.
-                if (rate == 16000) { add(mono); continue; }
-                ring[(int) (frames % ring.length)] = mono; frames++;
-                while (next / 16000 + radius < frames) emit();
+            int piece = PIECE - PIECE % channels;
+            while (pcm.hasRemaining()) {
+                // Bulk reads: per-sample ByteBuffer access dominated the cost of a decoded block.
+                int count = Math.min(piece, pcm.remaining() / bytes);
+                if (bytes == 4) { pcm.asFloatBuffer().get(values, 0, count); }
+                else if (bytes == 2) {
+                    if (shorts == null) shorts = new short[PIECE];
+                    pcm.asShortBuffer().get(shorts, 0, count);
+                    for (int i = 0; i < count; i++) values[i] = shorts[i] / 32768f;
+                } else {
+                    if (bytes8 == null) bytes8 = new byte[PIECE];
+                    pcm.duplicate().get(bytes8, 0, count);
+                    for (int i = 0; i < count; i++) values[i] = ((bytes8[i] & 255) - 128) / 128f;
+                }
+                pcm.position(pcm.position() + count * bytes);
+                for (int at = 0; at < count;) {
+                    float mono = 0;
+                    for (int channel = 0; channel < channels; channel++) mono += values[at++];
+                    if (!Float.isFinite(mono)) throw new IllegalArgumentException("Non-finite PCM sample");
+                    mono = Math.max(-1, Math.min(1, mono / channels));
+                    // Native recordings already have the model rate: preserve samples exactly.
+                    if (rate == 16000) { add(mono); continue; }
+                    if (filled == history.length) {
+                        int keep = 2 * radius + 1;
+                        System.arraycopy(history, filled - keep, history, 0, keep);
+                        origin += filled - keep; filled = keep;
+                    }
+                    history[filled++] = mono; frames++;
+                    while (center + radius < frames) emit();
+                }
             }
         }
         private void emit() throws IOException {
-            long center = next / 16000;
-            int phase = (int) ((next % 16000) * 1024 / 16000);
             double value = 0;
             long first = Math.max(0, center - radius + 1), end = Math.min(frames, center + radius + 1);
-            int index = (int) (first % ring.length), tap = (int) (first - center + radius - 1);
-            float[] kernel = kernels[phase];
-            for (long frame = first; frame < end; frame++) {
-                value += ring[index++] * kernel[tap++];
-                if (index == ring.length) index = 0;
-            }
-            add((float) Math.max(-1, Math.min(1, value))); next += sampleRate;
+            int index = (int) (first - origin), tap = (int) (first - center + radius - 1), stop = (int) (end - origin);
+            float[] kernel = kernels[fraction * 1024 / 16000], source = history;
+            while (index < stop) value += source[index++] * kernel[tap++];
+            add((float) Math.max(-1, Math.min(1, value)));
+            fraction += sampleRate; center += fraction / 16000; fraction %= 16000;
         }
         private void add(float value) throws IOException {
             int sample = Math.min(32767, Math.round(value * 32768f));
             block[used++] = (byte) sample;
             block[used++] = (byte) (sample >> 8);
             size++;
-            if (used == block.length) { stream.write(block); used = 0; }
+            if (used == block.length) { stream.write(block); used = 0; if (feed != null) feed.written(size); }
         }
         private static float[][] kernels(int rate, int radius) {
             float[][] result = new float[1024][2 * radius];
@@ -159,9 +187,10 @@ final class AudioDecoder {
             return result;
         }
         void finish() throws IOException {
-            while (sampleRate > 0 && next < frames * 16000L) emit();
+            while (center < frames) emit();
             if (size < 1600) throw new IllegalArgumentException("Audio is empty or too short");
             stream.write(block, 0, used); used = 0;
+            if (feed != null) feed.written(size);
         }
     }
 }

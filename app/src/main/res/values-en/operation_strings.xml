@@ -17,7 +17,7 @@
     <string name="op_live_loading">Loading model… Text will appear as you record</string>
     <string name="op_live_running">Transcribing. Speaker labels appear as audio is processed.</string>
     <string name="op_live_text_only">Transcribing without speaker labels. You can refine speakers after recording.</string>
-    <string name="op_speaker_retry">Speaker labeling was incomplete. Your text is saved. Tap “Refine speakers” to retry.</string>
+    <string name="op_speaker_retry">Speaker labeling was incomplete. Your text is saved. Open the recording again to retry.</string>
     <string name="op_live_remaining">Processing remaining audio…</string>
     <string name="op_text_save_error">Could not save text</string>
     <string name="op_text_save_detail">Check available storage. Your audio file has been saved.</string>

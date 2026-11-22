@@ -19,17 +19,34 @@ final class TranscriptionPipeline {
             Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         progress.accept(context.getString(R.string.op_reading_audio));
         try (PcmChunks scratch = new PcmChunks(context.getCacheDir())) {
-            AudioDecoder.decode(entry.audioPath, scratch.file);
-            processDecoded(context, entry, models, scratch.file, progress, partial, factory);
+            PcmChunks.Feed feed = new PcmChunks.Feed();
+            // Decoding only has to stay ahead of recognition, so the model loads and the first chunk starts meanwhile.
+            Thread decoder = new Thread(() -> {
+                try { AudioDecoder.decode(entry.audioPath, scratch.file, feed); feed.finish(null); }
+                catch (Throwable error) { feed.finish(error); }
+            }, "voicespace-audio-decoder");
+            decoder.start();
+            try {
+                processDecoded(context, entry, models, scratch.file, feed, progress, partial, factory);
+            } finally {
+                decoder.interrupt();
+                boolean interrupted = Thread.interrupted();
+                while (decoder.isAlive()) {
+                    try { decoder.join(); } catch (InterruptedException cancelled) { interrupted = true; }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
         }
     }
 
-    private static void processDecoded(android.content.Context context, RecordingStore.Entry entry, File models, File audio,
+    private static void processDecoded(android.content.Context context, RecordingStore.Entry entry, File models, File audio, PcmChunks.Feed feed,
             Consumer<String> progress, Consumer<List<RecordingStore.Segment>> partial, RecognizerFactory factory) throws Exception {
         List<RecordingStore.Segment> words = new ArrayList<>();
-        progress.accept(context.getString(R.string.op_recognizing_russian));
+        feed.await(1); // An unreadable file fails here, before any model is loaded.
+        String recognizing = context.getString(R.string.op_recognizing_russian);
+        progress.accept(recognizing);
         try (ChunkRecognizer recognizer = factory.open(models)) {
-            PcmChunks.forEach(audio, recognizer.pauseAware(), (chunk, offset, total) -> {
+            PcmChunks.forEach(audio, recognizer.pauseAware(), feed, (chunk, offset, total) -> {
                 List<RecordingStore.Segment> recognized = recognizer.recognize(chunk, null);
                 long shiftMs = offset * 1000 / AsrBoundary.RATE;
                 for (RecordingStore.Segment word : recognized) {
@@ -37,7 +54,7 @@ final class TranscriptionPipeline {
                 }
                 words.addAll(recognized);
                 if (partial != null && !recognized.isEmpty()) partial.accept(group(words));
-                progress.accept("ASR: " + (offset + chunk.length) * 100 / total + "%");
+                progress.accept(total > 0 ? "ASR: " + (offset + chunk.length) * 100 / total + "%" : recognizing);
             });
         }
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();

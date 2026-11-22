@@ -17,7 +17,7 @@
     <string name="op_live_loading">Загружаем модель… Текст появится во время записи</string>
     <string name="op_live_running">Распознаём речь. Метки спикеров появляются по мере обработки.</string>
     <string name="op_live_text_only">Распознаём текст без меток спикеров. Их можно уточнить после записи.</string>
-    <string name="op_speaker_retry">Не удалось завершить разметку спикеров. Текст сохранён. Нажмите «Уточнить спикеров», чтобы повторить.</string>
+    <string name="op_speaker_retry">Не удалось завершить разметку спикеров. Текст сохранён. Откройте запись снова, чтобы повторить.</string>
     <string name="op_live_remaining">Обрабатываем оставшееся аудио…</string>
     <string name="op_text_save_error">Не удалось сохранить текст</string>
     <string name="op_text_save_detail">Проверьте свободное место. Аудиофайл сохранён.</string>

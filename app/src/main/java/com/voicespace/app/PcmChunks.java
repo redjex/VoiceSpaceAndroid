@@ -19,22 +19,52 @@ final class PcmChunks implements AutoCloseable {
         forEach(file, false, consume);
     }
 
+    /** Progress of a decoder that is still appending to the scratch file. */
+    static final class Feed {
+        private long written, expected;
+        private boolean done;
+        private Throwable failure;
+        synchronized void expect(long samples) { expected = samples; }
+        synchronized void written(long samples) { written = samples; notifyAll(); }
+        synchronized void finish(Throwable error) { failure = error; done = true; notifyAll(); }
+        /** Blocks until that many samples are on disk or decoding ended; rethrows the decoder's failure. */
+        synchronized long await(long samples) throws Exception {
+            while (written < samples && !done) wait();
+            if (failure instanceof Error) throw (Error) failure;
+            if (failure != null) throw (Exception) failure;
+            return written;
+        }
+        /** Exact once decoding ended, the container's estimate before that, zero if unknown. */
+        synchronized long total() { return done ? written : expected > 0 ? Math.max(expected, written) : 0; }
+    }
+
     static void forEach(File file, boolean pauseAware, Consumer consume) throws Exception {
+        Feed feed = new Feed();
+        long bytes = file.length();
+        if ((bytes & 1) != 0 || bytes == 0) throw new IOException("Incomplete PCM audio");
+        feed.written(bytes / 2); feed.finish(null);
+        forEach(file, pauseAware, feed, consume);
+    }
+
+    /** Same chunks as on the finished file: a window is cut only once it is complete or decoding ended. */
+    static void forEach(File file, boolean pauseAware, Feed feed, Consumer consume) throws Exception {
         try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
-            long bytes = input.length();
-            if ((bytes & 1) != 0 || bytes == 0) throw new IOException("Incomplete PCM audio");
-            long total = bytes / 2;
             // One extra second lets offlineEnd protect the final tail just as on a whole array.
-            byte[] buffer = new byte[(AsrBoundary.OFFLINE_MAX + AsrBoundary.RATE) * 2];
-            for (long start = 0; start < total;) {
+            int span = AsrBoundary.OFFLINE_MAX + AsrBoundary.RATE;
+            byte[] buffer = new byte[span * 2];
+            for (long start = 0;;) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                int n = (int) Math.min(buffer.length / 2, total - start);
+                int n = (int) Math.min(span, feed.await(start + span) - start);
+                if (n <= 0) {
+                    if (start == 0) throw new IOException("Incomplete PCM audio");
+                    return;
+                }
                 input.seek(start * 2);
                 input.readFully(buffer, 0, n * 2);
                 float[] window = new float[n];
                 for (int i = 0; i < n; i++) window[i] = ((buffer[2*i] & 255) | buffer[2*i+1] << 8) / 32768f;
                 int end = pauseAware ? AsrBoundary.pauseEnd(window, 0) : AsrBoundary.offlineEnd(window, 0);
-                consume.accept(end == n ? window : Arrays.copyOf(window, end), start, total);
+                consume.accept(end == n ? window : Arrays.copyOf(window, end), start, feed.total());
                 start += end;
             }
         }

@@ -33,4 +33,24 @@ public class RecordedSpeakersTest {
         assertFalse(RecordedSpeakers.applyTurns(e, e.segments, Collections.emptyList()));
         assertSame(s, e.segments.get(0)); assertEquals("1", s.speaker); assertEquals(1, e.speakerCount);
     }
+
+    private static java.io.File wav(int dataBytes, int declared, int rate) throws Exception {
+        java.io.File file = java.io.File.createTempFile("speakers-", ".wav");
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44 + dataBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.put("RIFF".getBytes("US-ASCII")).putInt(declared + 36).put("WAVEfmt ".getBytes("US-ASCII")).putInt(16)
+                .putShort((short) 1).putShort((short) 1).putInt(rate).putInt(rate * 2).putShort((short) 2).putShort((short) 16)
+                .put("data".getBytes("US-ASCII")).putInt(declared);
+        java.nio.file.Files.write(file.toPath(), b.array());
+        return file;
+    }
+
+    @Test public void onlyFinalizedRecorderFilesSkipTheDecoder() throws Exception {
+        java.io.File[] files = {wav(32000, 32000, 16000), wav(32000, 0, 16000), wav(32000, 32000, 44100),
+                wav(3198, 3198, 16000), wav(32001, 32001, 16000), java.io.File.createTempFile("speakers-", ".m4a")};
+        try {
+            assertTrue(RecordedSpeakers.recorderWav(files[0]));
+            for (int i = 1; i < files.length; i++) assertFalse("case " + i, RecordedSpeakers.recorderWav(files[i]));
+            assertFalse(RecordedSpeakers.recorderWav(new java.io.File(files[0].getPath() + ".missing")));
+        } finally { for (java.io.File file : files) file.delete(); }
+    }
 }

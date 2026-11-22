@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="lib_count">
+        <item quantity="one">%d recording</item>
+        <item quantity="other">%d recordings</item>
+    </plurals>
+    <string name="lib_summary">%1$s · %2$s total</string>
+    <string name="lib_today">Today</string>
+    <string name="lib_yesterday">Yesterday</string>
+    <string name="lib_state_no_speech">No speech found</string>
+    <string name="lib_state_unfinished">Not transcribed</string>
+    <string name="lib_empty_title">Your recordings will appear here</string>
+    <string name="lib_empty_text">Conversations from Live chat are saved here automatically. You can also import an audio file to listen to it and transcribe it on this device.</string>
+</resources>

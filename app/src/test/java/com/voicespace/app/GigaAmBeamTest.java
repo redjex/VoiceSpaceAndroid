@@ -47,6 +47,16 @@ public class GigaAmBeamTest {
         assertEquals(3, count);
     }
 
+    @Test public void greedyBlankBiasOnlyInsideRunningSpeechOnLongWindows() {
+        int live = AsrBoundary.LIVE_MAX;
+        assertEquals(0.75f, GigaAmRecognizer.blankBias(live + 1, 10, 10), 0f); // further tokens of the same frame
+        assertEquals(0.75f, GigaAmRecognizer.blankBias(live + 1, 14, 10), 0f);
+        assertEquals(0f, GigaAmRecognizer.blankBias(live + 1, 15, 10), 0f); // 200 ms without a token: next one is an onset
+        assertEquals(0f, GigaAmRecognizer.blankBias(live + 1, 0, -1), 0f); // nothing emitted yet in this window
+        assertEquals(0f, GigaAmRecognizer.blankBias(live + 1, 3, -1), 0f);
+        assertEquals(0f, GigaAmRecognizer.blankBias(live, 11, 10), 0f); // live-sized windows stay unbiased
+    }
+
     @Test public void unsupportedWidthRejectedBeforeLoadingModels() {
         assertThrows(IllegalArgumentException.class, () -> new GigaAmRecognizer(null, 2));
     }

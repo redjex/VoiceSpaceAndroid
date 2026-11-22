@@ -3,6 +3,7 @@
     <string name="ws_live_empty_hint">Tap the microphone to start recording</string>
     <string name="ws_account">Account</string>
     <string name="ws_stop">Stop</string>
+    <string name="ws_new_chat">New chat</string>
     <string name="ws_listen">Listen to recording</string>
     <string name="ws_settings">Settings</string>
     <string name="ws_models">Models</string>
@@ -55,5 +56,6 @@
     <string name="ws_unavailable_saved">Recognition unavailable · audio saved</string>
     <string name="ws_preparing">Preparing…</string>
     <string name="ws_processing">Processing…</string>
+    <string name="ws_no_text_found">No text found</string>
     <string name="ws_no_text">No transcript</string>
 </resources>

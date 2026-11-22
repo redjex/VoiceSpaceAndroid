@@ -11,6 +11,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
@@ -82,6 +84,23 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
     static final int CTC_WIDTH = 8, CTC_TOP = 12;
     static final double CTC_ALPHA = .12, CTC_BONUS = 1.0;
     private OrtSession encoder, decoder, joint;
+    /** FP32 tensor over a direct buffer, bound once and refilled or read in place on every decode step. */
+    private final class Slot {
+        final FloatBuffer data; final OnnxTensor tensor;
+        Slot(long... shape) throws Exception {
+            int size = 1; for (long d : shape) size *= (int) d;
+            data = ByteBuffer.allocateDirect(4 * size).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            tensor = OnnxTensor.createTensor(environment, data, shape);
+            slots.add(this);
+        }
+        void set(float[] values) { data.clear(); data.put(values); }
+        float[] get(float[] values) { data.clear(); data.get(values); return values; }
+    }
+    private final List<Slot> slots = new ArrayList<>();
+    private Slot encIn, decIn, jointOut, hIn, cIn, decOut, hOut, cOut;
+    private final Map<String, OnnxTensor> jointInputs = new HashMap<>(), jointOutputs = new HashMap<>(),
+            decoderInputs = new HashMap<>(), decoderOutputs = new HashMap<>();
+    private float[] scores;
     private boolean closed;
 
     public GigaAmRecognizer(File modelDir) throws Exception {
@@ -108,7 +127,7 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
             if (beamWidth == -4) phoneAdapter = new PhoneAdapter(required(modelDir,"ru-phone-ctc.adapter"));
             if (beamWidth == -5) phoneAdapter = new PhoneAdapter(required(modelDir,"ru-clean-phone.adapter"));
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
-                options.setIntraOpNumThreads(2);
+                options.setIntraOpNumThreads(encoderThreads());
                 options.setInterOpNumThreads(1);
                 options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
                 // No accelerator/provider registration: use ORT CPU.
@@ -120,12 +139,21 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
                 String encoderFile = new File(modelDir, "v3_e2e_rnnt_encoder.int8.onnx").isFile()
                         ? "v3_e2e_rnnt_encoder.int8.onnx" : "v3_e2e_rnnt_encoder.onnx";
                 encoder = environment.createSession(required(modelDir, encoderFile).getAbsolutePath(), options);
+                // Predictor and joint are tiny and called per step: extra workers only add wake-ups and spinning.
+                options.setIntraOpNumThreads(1);
                 decoder = environment.createSession(required(modelDir, "v3_e2e_rnnt_decoder.onnx").getAbsolutePath(), options);
                 joint = environment.createSession(required(modelDir, "v3_e2e_rnnt_joint.onnx").getAbsolutePath(), options);
             }
             requireNames(encoder, new String[]{"audio_signal", "length"}, new String[]{"encoded", "encoded_len"});
             requireNames(decoder, new String[]{"x", "h.1", "c.1"}, new String[]{"dec", "h", "c"});
             requireNames(joint, new String[]{"enc", "dec"}, new String[]{"joint"});
+            encIn = new Slot(1, 768, 1); decIn = new Slot(1, HIDDEN, 1); jointOut = new Slot(1, 1, 1, vocab.length);
+            jointInputs.put("enc", encIn.tensor); jointInputs.put("dec", decIn.tensor); jointOutputs.put("joint", jointOut.tensor);
+            hIn = new Slot(1, 1, HIDDEN); cIn = new Slot(1, 1, HIDDEN);
+            decOut = new Slot(1, 1, HIDDEN); hOut = new Slot(1, 1, HIDDEN); cOut = new Slot(1, 1, HIDDEN);
+            decoderInputs.put("h.1", hIn.tensor); decoderInputs.put("c.1", cIn.tensor);
+            decoderOutputs.put("dec", decOut.tensor); decoderOutputs.put("h", hOut.tensor); decoderOutputs.put("c", cOut.tensor);
+            scores = new float[vocab.length];
         } catch (Exception error) {
             try { close(); } catch (Exception cleanup) { error.addSuppressed(cleanup); }
             throw error;
@@ -252,14 +280,15 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
                     if (finalBeam != null) finalBeam.chunk(sampleOffset, sampleOffset + samples, ranked);
                     return;
                 }
+                int last = -1;
                 for (int t = 0; t < validSteps; t++) {
                     checkCancelled();
                     for (int c = 0; c < frame.length; c++) frame[c] = values[c * steps + t];
                     // Public adapter default: at most three nonblank tokens per frame.
                     for (int emitted = 0; emitted < 3; emitted++) {
-                        int token = argmax(logits(frame, prediction.dec, samples > AsrBoundary.LIVE_MAX ? 0.75f : 0f));
+                        int token = argmax(logits(frame, prediction.dec, blankBias(samples, t, last)));
                         if (token == blank) break; // Keep prediction + recurrent state cached on blank.
-                        emissions.add(new Emission(vocab[token], t));
+                        emissions.add(new Emission(vocab[token], t)); last = t;
                         // Commit h/c only on emission, and consume the emitted token.
                         prediction = predict(token, prediction.h, prediction.c);
                     }
@@ -271,19 +300,24 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
 
     private Prediction predict(int token, float[] h, float[] c) throws Exception {
         checkCancelled();
-        try (OnnxTensor x = integer(decoder, "x", token, 1, 1);
-             OnnxTensor ht = floats(h, 1, 1, HIDDEN);
-             OnnxTensor ct = floats(c, 1, 1, HIDDEN)) {
-            Map<String, OnnxTensor> inputs = new HashMap<>();
-            inputs.put("x", x); inputs.put("h.1", ht); inputs.put("c.1", ct);
-            try (OrtSession.Result result = decoder.run(inputs)) {
-                Prediction p = new Prediction();
-                p.dec = flat(tensor(result, "dec")); p.h = flat(tensor(result, "h")); p.c = flat(tensor(result, "c"));
-                if (p.dec.length != HIDDEN || p.h.length != HIDDEN || p.c.length != HIDDEN)
-                    throw new IllegalStateException("Unexpected GigaAM prediction dimensions");
-                return p;
-            }
-        }
+        hIn.set(h); cIn.set(c);
+        try (OnnxTensor x = integer(decoder, "x", token, 1, 1)) {
+            decoderInputs.put("x", x);
+            // Outputs are written into the bound [1,1,320] buffers; ORT rejects any other shape.
+            decoder.run(decoderInputs, decoderOutputs).close();
+            Prediction p = new Prediction();
+            p.dec = decOut.get(new float[HIDDEN]); p.h = hOut.get(new float[HIDDEN]); p.c = cOut.get(new float[HIDDEN]);
+            return p;
+        } finally { decoderInputs.remove("x"); }
+    }
+
+    /**
+     * Greedy only. Inside running speech (a token in the last 200 ms) on windows over the live cap,
+     * prefer advancing over one more uncertain token. The first token after a pause is never biased:
+     * that deleted whole short utterances between other speech.
+     */
+    static float blankBias(int samples, int frame, int lastEmission) {
+        return samples > AsrBoundary.LIVE_MAX && lastEmission >= 0 && frame - lastEmission < 5 ? 0.75f : 0f;
     }
 
     private static int argmax(float[] logits) {
@@ -295,21 +329,16 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
     private float[] logits(float[] enc, float[] dec, float blankBias) throws Exception {
         checkCancelled();
         // Decoder dec is [1,1,320]; transpose to [1,320,1] leaves flattened data unchanged.
-        try (OnnxTensor et = floats(enc, 1, 768, 1); OnnxTensor dt = floats(dec, 1, HIDDEN, 1)) {
-            Map<String, OnnxTensor> inputs = new HashMap<>();
-            inputs.put("enc", et); inputs.put("dec", dt);
-            try (OrtSession.Result result = joint.run(inputs)) {
-                float[] logits = flat(tensor(result, "joint"));
-                if (logits.length != vocab.length) throw new IllegalStateException("Expected 1025 RNNT classes");
-                // Modest preference for advancing the frame without emitting. On short
-                // clips this cost deletions, so keep the unbiased live-window decoder.
-                logits[blank] += blankBias;
-                for (int i = 0; i < logits.length; i++) {
-                    if (!Float.isFinite(logits[i])) throw new IllegalStateException("Nonfinite RNNT logits");
-                }
-                return logits;
-            }
+        encIn.set(enc); decIn.set(dec);
+        joint.run(jointInputs, jointOutputs).close();
+        // The returned array is reused by the next call; every caller consumes it before scoring again.
+        float[] logits = jointOut.get(scores);
+        // Modest preference for advancing the frame without emitting; see blankBias.
+        logits[blank] += blankBias;
+        for (int i = 0; i < logits.length; i++) {
+            if (!Float.isFinite(logits[i])) throw new IllegalStateException("Nonfinite RNNT logits");
         }
+        return logits;
     }
 
     private static void words(List<Emission> emissions, int offset, int samples, List<RecordingStore.Segment> output) {
@@ -357,6 +386,35 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
         }
         for (String token : vocab) if (token == null) throw new IllegalArgumentException("Incomplete GigaAM vocabulary");
         if (blank != vocab.length - 1) throw new IllegalArgumentException("Expected final <blk> class in GigaAM vocabulary");
+    }
+
+    /**
+     * Encoder workers: cores above the slowest frequency cluster (all cores when uniform or unreadable),
+     * leaving two for the rest of the system, clamped to 2..4. ORT splits work evenly between workers,
+     * so one on a little core would hold the others back. Measured on x86_64 emulators only:
+     * 4 cores -> 2 (3 and 4 were slower), 6 cores -> 4 (encoder 1.4x faster than 2).
+     */
+    static int encoderThreads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        long[] max = new long[cores];
+        try {
+            for (int i = 0; i < cores; i++) {
+                File file = new File("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq");
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.US_ASCII))) {
+                    max[i] = Long.parseLong(reader.readLine().trim());
+                }
+            }
+        } catch (Exception unreadable) { Arrays.fill(max, 0); }
+        return encoderThreads(max);
+    }
+
+    static int encoderThreads(long[] maxFrequency) {
+        long slowest = Long.MAX_VALUE;
+        for (long f : maxFrequency) slowest = Math.min(slowest, f);
+        int fast = 0;
+        for (long f : maxFrequency) if (f > slowest) fast++;
+        if (fast == 0) fast = maxFrequency.length;
+        return Math.max(2, Math.min(4, Math.min(fast, maxFrequency.length - 2)));
     }
 
     private static File required(File directory, String name) throws Exception {
@@ -411,6 +469,8 @@ public final class GigaAmRecognizer implements ChunkRecognizer {
         if (closed) return;
         closed = true;
         Exception failure = null;
+        for (Slot slot : slots) slot.tensor.close();
+        slots.clear();
         for (OrtSession session : new OrtSession[]{joint, decoder, encoder}) {
             if (session != null) try { session.close(); } catch (Exception e) {
                 if (failure == null) failure = e; else failure.addSuppressed(e);

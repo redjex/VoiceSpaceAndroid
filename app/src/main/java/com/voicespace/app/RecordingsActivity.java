@@ -24,7 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Authenticated, local-first recording workspace. No microphone use before a user tap. */
-public final class RecordingsActivity extends Activity implements RecordingsView.Actions, AppLanguage.Listener {
+public final class RecordingsActivity extends Activity implements RecordingsView.Actions, AppLanguage.Listener, AppTheme.Listener {
     private static final int MICROPHONE = 41, IMPORT = 42;
     private final Handler handler = new Handler(Looper.getMainLooper());
     // Process-wide serial ownership: rotation cannot start a second native job over the first.
@@ -61,7 +61,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     };
 
     @Override protected void attachBaseContext(Context base) {
-        super.attachBaseContext(AppLanguage.wrap(base));
+        super.attachBaseContext(AppTheme.wrap(AppLanguage.wrap(base)));
     }
 
     @Override public void onAppLanguageChanged() {
@@ -72,14 +72,22 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         }
     }
 
+    @Override public void onAppThemeChanged() {
+        setTheme(AppTheme.style());
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(AppTheme.BG));
+        if (workspace != null) workspace.refreshTheme();
+    }
+
     @Override public void onCreate(Bundle state) {
+        AppTheme.load(this); setTheme(AppTheme.style());
         super.onCreate(state);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(AppTheme.BG));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        getWindow().setStatusBarColor(0xFF1D1D1D);
-        getWindow().setNavigationBarColor(0xFF1D1D1D);
+        getWindow().setStatusBarColor(AppTheme.BG);
+        getWindow().setNavigationBarColor(AppTheme.BG);
         TextView loading = new TextView(this);
         loading.setText(R.string.op_opening_recordings); loading.setGravity(android.view.Gravity.CENTER);
-        loading.setTextColor(0xFF99999F); loading.setBackgroundColor(0xFF1D1D1D);
+        loading.setTextColor(AppTheme.MUTED); loading.setBackgroundColor(AppTheme.BG);
         setContentView(loading);
         if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
@@ -123,7 +131,8 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             getWindow().setDecorFitsSystemWindows(false);
             workspace.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                view.setPadding(safe.left, 0, safe.right, 0);
+                workspace.setSystemInsets(safe.top, safe.bottom);
                 return insets;
             });
         } else workspace.setFitsSystemWindows(true);
@@ -199,6 +208,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     try { store.save(entry); } catch (Exception error) { message(getString(R.string.op_text_save_error), getString(R.string.op_text_save_detail)); }
                     entries = store.list(); workspace.setBusy(false); render();
                     workspace.showTranscript(entry);
+                    if (entry.hasCompleteText() && speechModels.ready()) processRecording(entry, entry.segments);
                 });
             } catch (Exception | OutOfMemoryError error) {
                 handler.post(() -> {
@@ -312,7 +322,14 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     @Override public void openRecording(String id) {
         if (recorder != null) return;
         releasePlayer();
-        for (RecordingStore.Entry entry : store.list()) if (entry.id.equals(id)) { workspace.showTranscript(entry); return; }
+        for (RecordingStore.Entry entry : store.list()) if (entry.id.equals(id)) {
+            workspace.showTranscript(entry);
+            boolean pending = entry.segments.isEmpty() ? !"no_speech".equals(entry.status) && entry.durationMs > 0
+                    : "speaker_error".equals(entry.status);
+            if (pending && !working && !importing && speechModels.ready())
+                processRecording(entry, entry.hasCompleteText() ? entry.segments : null);
+            return;
+        }
     }
     @Override public void leaveTranscript() { releasePlayer(); }
     @Override public void playRecording(String id, long positionMs) {
@@ -366,7 +383,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     if (!isDestroyed() && !cancelRequested) workspace.showLive(preview, status);
                 });
                 if (speakerSource != null) {
-                    entry.status = RecordedSpeakers.apply(entry, speakerSource, speechModels.directory, getCacheDir(), progress) ? "completed" : "speaker_error";
+                    entry.status = RecordedSpeakers.apply(entry, speakerSource, speechModels.directory, getCacheDir(), progress) ? "completed" : selected.status;
                 } else {
                     entry.status = "processing"; store.save(entry);
                     TranscriptionPipeline.process(this, entry, speechModels.directory, progress,
@@ -393,7 +410,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 if (speakerSource != null || !selected.segments.isEmpty()) {
                     entry.segments = selected.segments; entry.speakerCount = selected.speakerCount;
                 }
-                entry.status = speakerSource == null ? "failed" : "speaker_error";
+                entry.status = speakerSource == null ? "failed" : selected.status;
                 try { store.save(entry); } catch (Exception ignored) { }
                 handler.post(() -> {
                     closeProgress();
@@ -402,7 +419,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                         entries = store.list();
                         render();
                         workspace.showTranscript(entry);
-                        message(getString(cancelRequested ? R.string.op_transcription_cancelled : R.string.op_transcription_incomplete),
+                        if (speakerSource == null) message(getString(cancelRequested ? R.string.op_transcription_cancelled : R.string.op_transcription_incomplete),
                                 getString(cancelRequested ? R.string.op_transcription_retry : R.string.op_transcription_error_detail));
                     }
                 });

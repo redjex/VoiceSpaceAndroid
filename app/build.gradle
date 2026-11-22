@@ -51,8 +51,8 @@ android {
         applicationId 'com.voicespace.app'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.2'
         ndk { abiFilters.addAll(voiceAbi ? [voiceAbi] : ['arm64-v8a', 'x86_64']) }
         buildConfigField 'String', 'AUTH_BASE_URL', '"' + authBase + '"'
         buildConfigField 'String', 'MODEL_BASE_URL', '"' + modelBase + '"'

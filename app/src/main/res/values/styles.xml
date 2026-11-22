@@ -35,4 +35,27 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
     <style name="Theme.VoiceSpace.Workspace" parent="Theme.VoiceSpace.Workspace.Base" />
+    <style name="Theme.VoiceSpace.Workspace.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#1E8FE6</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D6ECFF</item>
+        <item name="colorOnPrimaryContainer">#1C1C1E</item>
+        <item name="colorSecondary">#1E8FE6</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E5E5EA</item>
+        <item name="colorOnSecondaryContainer">#1C1C1E</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#F2F2F7</item>
+        <item name="colorOnSurface">#1C1C1E</item>
+        <item name="colorOnSurfaceVariant">#6E6E73</item>
+        <item name="colorOutline">#A0A0A5</item>
+        <item name="colorOutlineVariant">#DCDCE1</item>
+        <item name="colorControlHighlight">#1F000000</item>
+        <item name="android:colorControlHighlight">#1F000000</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#3AA8FD</item>
+        <item name="android:windowBackground">#F2F2F7</item>
+        <item name="android:statusBarColor">#F2F2F7</item>
+        <item name="android:navigationBarColor">#F2F2F7</item>
+    </style>
 </resources>

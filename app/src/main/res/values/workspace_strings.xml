@@ -3,6 +3,7 @@
     <string name="ws_live_empty_hint">Нажмите на микрофон, чтобы начать запись</string>
     <string name="ws_account">Аккаунт</string>
     <string name="ws_stop">Остановить</string>
+    <string name="ws_new_chat">Новый чат</string>
     <string name="ws_listen">Слушать запись</string>
     <string name="ws_settings">Настройки</string>
     <string name="ws_models">Модели</string>
@@ -55,5 +56,6 @@
     <string name="ws_unavailable_saved">Распознавание недоступно · аудио сохранено</string>
     <string name="ws_preparing">Подготовка…</string>
     <string name="ws_processing">Обработка…</string>
+    <string name="ws_no_text_found">Текст не обнаружен</string>
     <string name="ws_no_text">Без текста</string>
 </resources>

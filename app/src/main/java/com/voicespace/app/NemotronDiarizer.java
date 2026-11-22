@@ -123,11 +123,16 @@ public final class NemotronDiarizer implements AutoCloseable {
 
     /** Diarize a finalized, headerless, signed little-endian PCM16 mono 16 kHz file. */
     public List<Turn> diarize(File pcm16leMono16k, Consumer<String> progress) throws Exception {
+        return diarize(pcm16leMono16k, 0, progress);
+    }
+
+    /** Same, for PCM that begins dataOffset bytes into the file (a finalized recorder WAV). */
+    List<Turn> diarize(File pcm16leMono16k, int dataOffset, Consumer<String> progress) throws Exception {
         try (RandomAccessFile pcm = new RandomAccessFile(pcm16leMono16k, "r")) {
-            long bytes = pcm.length();
-            if ((bytes & 1) != 0) throw new IOException("Incomplete PCM16 sample");
+            long bytes = pcm.length() - dataOffset;
+            if (bytes < 0 || (bytes & 1) != 0) throw new IOException("Incomplete PCM16 sample");
             long samples = bytes / 2;
-            return diarize(samples, (start, count) -> frontend.extract(pcm, samples, start, count), progress);
+            return diarize(samples, (start, count) -> frontend.extract(pcm, dataOffset, samples, start, count), progress);
         }
     }
 
@@ -204,7 +209,24 @@ public final class NemotronDiarizer implements AutoCloseable {
         final State state = new State();
         final List<Turn> turns = new ArrayList<>();
         final long[] starts = new long[SPEAKERS];
+        float[] lookahead;
+        long lookaheadFrame;
         Stream() { Arrays.fill(starts, -1); }
+
+        // A frame depends only on its absolute position, so the previous step's lookahead is reused as is.
+        float[] features(FeatureSource source, long first, int count) throws IOException {
+            int mels = NemotronFrontend.MELS;
+            long kept = lookahead == null ? 0 : lookaheadFrame + lookahead.length / mels - first;
+            int reused = kept <= 0 || first < lookaheadFrame ? 0 : (int) Math.min(count, kept);
+            float[] features = reused == 0 ? source.extract(first, count) : new float[count * mels];
+            if (reused > 0) {
+                System.arraycopy(lookahead, (int) (first - lookaheadFrame) * mels, features, 0, reused * mels);
+                if (reused < count) System.arraycopy(source.extract(first + reused, count - reused), 0,
+                        features, reused * mels, (count - reused) * mels);
+            }
+            lookahead = features; lookaheadFrame = first;
+            return features;
+        }
 
         void step(long start, int chunk, int right, long samples, FeatureSource source, boolean needCache) throws Exception {
                 long durationMs = samples / 16, validFeatures = samples / NemotronFrontend.HOP;
@@ -212,7 +234,7 @@ public final class NemotronDiarizer implements AutoCloseable {
                 int count = (int) Math.min(chunk, totalEmbeds - start);
                 int inputEmbeds = (int) Math.min(count + right, totalEmbeds - start);
                 int featureCount = (int) Math.min(inputEmbeds * FACTOR, totalFeatures - start * FACTOR);
-                float[] features = source.extract(start * FACTOR, featureCount);
+                float[] features = features(source, start * FACTOR, featureCount);
                 float[] cached = concat(state.embeds, state.fifo);
                 int cachedFrames = cached.length / HIDDEN;
                 long[] mask = new long[cachedFrames + inputEmbeds];

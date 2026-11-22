@@ -1,0 +1,518 @@
+{
+ "before": {
+  "beam-eval/calls": {
+   "ref": 537,
+   "S": 42,
+   "edits": 146,
+   "D": 95,
+   "I": 9
+  },
+  "beam-eval/youtube": {
+   "ref": 580,
+   "S": 54,
+   "edits": 98,
+   "D": 37,
+   "I": 7
+  },
+  "beam-eval/all": {
+   "elapsed": 33.680976401
+  },
+  "beam-blind/calls": {
+   "ref": 598,
+   "S": 78,
+   "edits": 162,
+   "D": 77,
+   "I": 7
+  },
+  "beam-blind/youtube": {
+   "ref": 555,
+   "S": 49,
+   "edits": 111,
+   "D": 55,
+   "I": 7
+  },
+  "beam-blind/all": {
+   "elapsed": 32.289030699
+  },
+  "ctc-fusion-blind/calls": {
+   "ref": 673,
+   "D": 105,
+   "edits": 191,
+   "I": 8,
+   "S": 78
+  },
+  "ctc-fusion-blind/youtube": {
+   "ref": 604,
+   "S": 58,
+   "edits": 104,
+   "I": 3,
+   "D": 43
+  },
+  "ctc-fusion-blind/all": {
+   "elapsed": 35.900646101
+  },
+  "chunk-blind/calls": {
+   "ref": 546,
+   "S": 55,
+   "edits": 133,
+   "D": 72,
+   "I": 6
+  },
+  "chunk-blind/youtube": {
+   "ref": 581,
+   "S": 29,
+   "edits": 73,
+   "D": 43,
+   "I": 1
+  },
+  "chunk-blind/all": {
+   "elapsed": 34.928502401
+  },
+  "phone-blind/calls": {
+   "ref": 639,
+   "S": 66,
+   "edits": 166,
+   "D": 92,
+   "I": 8
+  },
+  "phone-blind/youtube": {
+   "ref": 529,
+   "S": 48,
+   "edits": 92,
+   "I": 7,
+   "D": 37
+  },
+  "phone-blind/all": {
+   "elapsed": 29.244953000000002
+  },
+  "clean-phone-blind/calls": {
+   "ref": 627,
+   "S": 102,
+   "edits": 200,
+   "D": 95,
+   "I": 3
+  },
+  "clean-phone-blind/youtube": {
+   "ref": 608,
+   "S": 57,
+   "edits": 112,
+   "D": 47,
+   "I": 8
+  },
+  "clean-phone-blind/all": {
+   "elapsed": 33.350789500000005
+  },
+  "distinct-blind/calls": {
+   "ref": 645,
+   "S": 74,
+   "edits": 160,
+   "D": 76,
+   "I": 10
+  },
+  "distinct-blind/youtube": {
+   "ref": 648,
+   "D": 56,
+   "edits": 118,
+   "S": 59,
+   "I": 3
+  },
+  "distinct-blind/all": {
+   "elapsed": 30.905151000000004
+  },
+  "strong-blind/calls": {
+   "ref": 657,
+   "S": 71,
+   "edits": 149,
+   "I": 4,
+   "D": 74
+  },
+  "strong-blind/youtube": {
+   "ref": 515,
+   "D": 32,
+   "edits": 82,
+   "S": 44,
+   "I": 6
+  },
+  "strong-blind/all": {
+   "elapsed": 27.8383347
+  },
+  "podlodka-dev": {
+   "ref": 1861,
+   "elapsed": 54.427481000000014,
+   "S": 58,
+   "edits": 106,
+   "D": 29,
+   "I": 19
+  },
+  "podlodka-held": {
+   "ref": 1827,
+   "elapsed": 58.4404617,
+   "S": 95,
+   "edits": 151,
+   "D": 41,
+   "I": 15
+  },
+  "asr_calls_2_val": {
+   "ref": 646,
+   "elapsed": 17.505755599999997,
+   "S": 96,
+   "edits": 141,
+   "D": 28,
+   "I": 17
+  },
+  "public_youtube700_val": {
+   "ref": 512,
+   "elapsed": 16.129092999999997,
+   "S": 58,
+   "edits": 80,
+   "I": 8,
+   "D": 14
+  },
+  "podlodka": {
+   "ref": 1165,
+   "elapsed": 36.5382786,
+   "I": 23,
+   "edits": 88,
+   "S": 51,
+   "D": 14
+  },
+  "radio-t": {
+   "ref": 430,
+   "elapsed": 13.698609600000001,
+   "I": 16,
+   "edits": 49,
+   "S": 20,
+   "D": 13
+  },
+  "standup": {
+   "ref": 342,
+   "elapsed": 14.0470983,
+   "D": 6,
+   "edits": 123,
+   "S": 45,
+   "I": 72
+  },
+  "holdout/899": {
+   "ref": 428,
+   "elapsed": 15.276712900000001,
+   "S": 25,
+   "edits": 71,
+   "I": 32,
+   "D": 14
+  },
+  "holdout/MChJmJ1jLo0": {
+   "ref": 388,
+   "elapsed": 14.4652217,
+   "S": 15,
+   "edits": 28,
+   "I": 9,
+   "D": 4
+  },
+  "confirmation/898": {
+   "ref": 386,
+   "elapsed": 13.9685634,
+   "D": 24,
+   "edits": 74,
+   "S": 22,
+   "I": 28
+  },
+  "confirmation/UyjYUQVDVlI": {
+   "ref": 345,
+   "elapsed": 15.134471600000001,
+   "I": 84,
+   "edits": 118,
+   "S": 31,
+   "D": 3
+  },
+  "round2-final/898": {
+   "ref": 116,
+   "elapsed": 6.7641555,
+   "S": 13,
+   "edits": 27,
+   "D": 3,
+   "I": 11
+  },
+  "round2-final/899": {
+   "ref": 167,
+   "elapsed": 5.8849187,
+   "D": 12,
+   "edits": 28,
+   "S": 9,
+   "I": 7
+  },
+  "round2-final/MChJmJ1jLo0": {
+   "ref": 125,
+   "elapsed": 4.72832,
+   "D": 3,
+   "edits": 9,
+   "S": 5,
+   "I": 1
+  },
+  "round2-final/UyjYUQVDVlI": {
+   "ref": 128,
+   "elapsed": 7.6208789,
+   "D": 3,
+   "edits": 33,
+   "S": 7,
+   "I": 23
+  }
+ },
+ "after": {
+  "beam-eval/calls": {
+   "ref": 537,
+   "S": 47,
+   "edits": 121,
+   "D": 65,
+   "I": 9
+  },
+  "beam-eval/youtube": {
+   "ref": 580,
+   "S": 51,
+   "edits": 88,
+   "D": 28,
+   "I": 9
+  },
+  "beam-eval/all": {
+   "elapsed": 32.949507701
+  },
+  "beam-blind/calls": {
+   "ref": 598,
+   "S": 81,
+   "edits": 148,
+   "D": 56,
+   "I": 11
+  },
+  "beam-blind/youtube": {
+   "ref": 555,
+   "S": 51,
+   "edits": 93,
+   "D": 35,
+   "I": 7
+  },
+  "beam-blind/all": {
+   "elapsed": 31.8048366
+  },
+  "ctc-fusion-blind/calls": {
+   "ref": 673,
+   "D": 63,
+   "edits": 161,
+   "I": 11,
+   "S": 87
+  },
+  "ctc-fusion-blind/youtube": {
+   "ref": 604,
+   "S": 57,
+   "edits": 93,
+   "I": 2,
+   "D": 34
+  },
+  "ctc-fusion-blind/all": {
+   "elapsed": 35.458571899
+  },
+  "chunk-blind/calls": {
+   "ref": 546,
+   "S": 65,
+   "edits": 116,
+   "D": 43,
+   "I": 8
+  },
+  "chunk-blind/youtube": {
+   "ref": 581,
+   "S": 34,
+   "edits": 65,
+   "D": 30,
+   "I": 1
+  },
+  "chunk-blind/all": {
+   "elapsed": 34.560475301000004
+  },
+  "phone-blind/calls": {
+   "ref": 639,
+   "S": 64,
+   "edits": 144,
+   "D": 71,
+   "I": 9
+  },
+  "phone-blind/youtube": {
+   "ref": 529,
+   "S": 50,
+   "edits": 88,
+   "I": 8,
+   "D": 30
+  },
+  "phone-blind/all": {
+   "elapsed": 29.350124700000002
+  },
+  "clean-phone-blind/calls": {
+   "ref": 627,
+   "S": 109,
+   "edits": 187,
+   "D": 72,
+   "I": 6
+  },
+  "clean-phone-blind/youtube": {
+   "ref": 608,
+   "S": 60,
+   "edits": 96,
+   "D": 28,
+   "I": 8
+  },
+  "clean-phone-blind/all": {
+   "elapsed": 33.123838400000004
+  },
+  "distinct-blind/calls": {
+   "ref": 645,
+   "S": 83,
+   "edits": 142,
+   "D": 48,
+   "I": 11
+  },
+  "distinct-blind/youtube": {
+   "ref": 648,
+   "D": 42,
+   "edits": 110,
+   "S": 64,
+   "I": 4
+  },
+  "distinct-blind/all": {
+   "elapsed": 30.1835185
+  },
+  "strong-blind/calls": {
+   "ref": 657,
+   "S": 79,
+   "edits": 141,
+   "I": 7,
+   "D": 55
+  },
+  "strong-blind/youtube": {
+   "ref": 515,
+   "D": 20,
+   "edits": 71,
+   "S": 45,
+   "I": 6
+  },
+  "strong-blind/all": {
+   "elapsed": 26.8926789
+  },
+  "podlodka-dev": {
+   "ref": 1861,
+   "elapsed": 54.09071730000002,
+   "S": 60,
+   "edits": 107,
+   "D": 27,
+   "I": 20
+  },
+  "podlodka-held": {
+   "ref": 1827,
+   "elapsed": 58.178111099999995,
+   "S": 99,
+   "edits": 150,
+   "D": 32,
+   "I": 19
+  },
+  "asr_calls_2_val": {
+   "ref": 646,
+   "elapsed": 17.632030599999997,
+   "S": 96,
+   "edits": 141,
+   "D": 28,
+   "I": 17
+  },
+  "public_youtube700_val": {
+   "ref": 512,
+   "elapsed": 16.34179720000001,
+   "S": 58,
+   "edits": 80,
+   "I": 8,
+   "D": 14
+  },
+  "podlodka": {
+   "ref": 1165,
+   "elapsed": 36.287091000000004,
+   "I": 25,
+   "edits": 88,
+   "S": 52,
+   "D": 11
+  },
+  "radio-t": {
+   "ref": 430,
+   "elapsed": 13.596354400000001,
+   "I": 22,
+   "edits": 51,
+   "S": 20,
+   "D": 9
+  },
+  "standup": {
+   "ref": 342,
+   "elapsed": 14.014181200000001,
+   "D": 6,
+   "edits": 125,
+   "S": 47,
+   "I": 72
+  },
+  "holdout/899": {
+   "ref": 428,
+   "elapsed": 15.131533200000002,
+   "S": 23,
+   "edits": 69,
+   "I": 40,
+   "D": 6
+  },
+  "holdout/MChJmJ1jLo0": {
+   "ref": 388,
+   "elapsed": 14.382419800000001,
+   "S": 15,
+   "edits": 29,
+   "I": 10,
+   "D": 4
+  },
+  "confirmation/898": {
+   "ref": 386,
+   "elapsed": 13.8067942,
+   "D": 20,
+   "edits": 77,
+   "S": 25,
+   "I": 32
+  },
+  "confirmation/UyjYUQVDVlI": {
+   "ref": 345,
+   "elapsed": 14.9943208,
+   "I": 90,
+   "edits": 123,
+   "S": 30,
+   "D": 3
+  },
+  "round2-final/898": {
+   "ref": 116,
+   "elapsed": 6.5417009,
+   "S": 13,
+   "edits": 29,
+   "D": 2,
+   "I": 14
+  },
+  "round2-final/899": {
+   "ref": 167,
+   "elapsed": 5.880878500000001,
+   "D": 7,
+   "edits": 26,
+   "S": 10,
+   "I": 9
+  },
+  "round2-final/MChJmJ1jLo0": {
+   "ref": 125,
+   "elapsed": 4.6838777,
+   "D": 3,
+   "edits": 9,
+   "S": 5,
+   "I": 1
+  },
+  "round2-final/UyjYUQVDVlI": {
+   "ref": 128,
+   "elapsed": 7.437971900000001,
+   "D": 3,
+   "edits": 33,
+   "S": 7,
+   "I": 23
+  }
+ }
+}

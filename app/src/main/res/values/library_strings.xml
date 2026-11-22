@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="lib_count">
+        <item quantity="one">%d запись</item>
+        <item quantity="few">%d записи</item>
+        <item quantity="many">%d записей</item>
+        <item quantity="other">%d записи</item>
+    </plurals>
+    <string name="lib_summary">%1$s · всего %2$s</string>
+    <string name="lib_today">Сегодня</string>
+    <string name="lib_yesterday">Вчера</string>
+    <string name="lib_state_no_speech">Речь не найдена</string>
+    <string name="lib_state_unfinished">Не расшифровано</string>
+    <string name="lib_empty_title">Здесь появятся ваши записи</string>
+    <string name="lib_empty_text">Разговоры из Live-чата сохраняются сюда автоматически. Можно также импортировать аудиофайл, чтобы прослушать и расшифровать его на устройстве.</string>
+</resources>
