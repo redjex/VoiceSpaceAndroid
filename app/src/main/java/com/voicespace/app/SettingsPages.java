@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /** In-app pages behind the Settings and Home menu rows, built from the workspace components. */
 final class SettingsPages {
-    static final int COSTS = 1, SUPPORT = 2, APPEARANCE = 3, PRIVACY = 4, FAQ = 5;
+    static final int COSTS = 1, SUPPORT = 2, APPEARANCE = 3, PRIVACY = 4, FAQ = 5, BACKGROUND = 6;
     private final int ACCENT = AppTheme.ACCENT, SURFACE = AppTheme.SURFACE, OFF = AppTheme.OFF, INK = AppTheme.INK, MUTED = AppTheme.MUTED;
     private final RecordingsView view;
     private final Context context;
@@ -35,7 +35,8 @@ final class SettingsPages {
         header.addView(back, new LinearLayout.LayoutParams(dp(46), dp(46)));
         TextView title = view.pageText(context.getString(which == COSTS ? R.string.ws_api_costs
                 : which == SUPPORT ? R.string.ws_support : which == APPEARANCE ? R.string.ws_appearance
-                : which == PRIVACY ? R.string.ws_privacy : R.string.ws_faq_title), 22, INK, true);
+                : which == PRIVACY ? R.string.ws_privacy : which == BACKGROUND ? R.string.ws_background
+                : R.string.ws_faq_title), 22, INK, true);
         title.setPadding(dp(14), 0, 0, 0); heading(title);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         return header;
@@ -44,7 +45,31 @@ final class SettingsPages {
     void fill(LinearLayout target, int which) {
         page = target;
         if (which == COSTS) costs(); else if (which == SUPPORT) support();
-        else if (which == APPEARANCE) appearance(); else if (which == PRIVACY) privacy(); else faq();
+        else if (which == APPEARANCE) appearance(); else if (which == PRIVACY) privacy();
+        else if (which == BACKGROUND) background(); else faq();
+    }
+
+    private void background() {
+        note(R.string.set_bg_note_title, R.string.set_bg_note_body);
+        section(R.string.set_bg_section);
+        card(toggle(icon(R.drawable.ic_lucide_mic, 13, true), R.string.set_bg_record, R.string.set_bg_record_sub,
+                        RecordingService.enabled(context), () -> view.toggleBackground(false)),
+                toggle(icon(R.drawable.settings_ic_device, 13, true), R.string.set_bg_overlay, R.string.set_bg_overlay_sub,
+                        RecordingService.overlay(context), () -> view.toggleBackground(true)));
+    }
+
+    private LinearLayout toggle(View badge, int title, int subtitle, boolean on, Runnable action) {
+        LinearLayout row = item(badge, s(title), s(subtitle), true, null);
+        FrameLayout toggle = new FrameLayout(context); toggle.setBackground(surface(on ? ACCENT : OFF, 15));
+        View thumb = new View(context); thumb.setBackground(surface(AppTheme.ON, 12));
+        FrameLayout.LayoutParams thumbParams = new FrameLayout.LayoutParams(dp(24), dp(24),
+                Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START));
+        thumbParams.setMargins(dp(3), 0, dp(3), 0); toggle.addView(thumb, thumbParams);
+        row.addView(toggle, new LinearLayout.LayoutParams(dp(50), dp(30)));
+        row.setBackground(view.rowSurface()); row.setFocusable(true);
+        row.setContentDescription(context.getString(R.string.set_row_description, s(title), s(on ? R.string.set_on : R.string.set_off)));
+        row.setOnClickListener(v -> action.run());
+        return row;
     }
 
     private void costs() {
@@ -106,19 +131,9 @@ final class SettingsPages {
             pick(letter, s(sizeNames[i]), current, () -> AppTheme.setText(context, index));
             sizes[i] = letter;
         }
-        LinearLayout motion = item(icon(R.drawable.settings_ic_sparkle, 13, true), s(R.string.set_animations),
-                s(R.string.set_animations_sub), true, null);
         boolean on = AppTheme.animations;
-        FrameLayout toggle = new FrameLayout(context); toggle.setBackground(surface(on ? ACCENT : OFF, 15));
-        View thumb = new View(context); thumb.setBackground(surface(AppTheme.ON, 12));
-        FrameLayout.LayoutParams thumbParams = new FrameLayout.LayoutParams(dp(24), dp(24),
-                Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START));
-        thumbParams.setMargins(dp(3), 0, dp(3), 0); toggle.addView(thumb, thumbParams);
-        motion.addView(toggle, new LinearLayout.LayoutParams(dp(50), dp(30)));
-        motion.setBackground(view.rowSurface()); motion.setFocusable(true);
-        motion.setContentDescription(context.getString(R.string.set_row_description, s(R.string.set_animations), s(on ? R.string.set_on : R.string.set_off)));
-        motion.setOnClickListener(v -> AppTheme.setAnimations(context, !on));
-        card(choice(R.string.set_text_size, sizes, true), motion);
+        card(choice(R.string.set_text_size, sizes, true), toggle(icon(R.drawable.settings_ic_sparkle, 13, true),
+                R.string.set_animations, R.string.set_animations_sub, on, () -> AppTheme.setAnimations(context, !on)));
     }
 
     private void pick(View option, String name, boolean current, Runnable action) {

@@ -25,6 +25,16 @@
     <string name="op_save_interrupted">Saving interrupted</string>
     <string name="op_save_recovery">The audio file remains on this device. The app will try to recover the recording next time you open it. Check available storage.</string>
     <string name="op_finishing_transcription">Finishing transcription…</string>
+    <string name="op_bg_channel">Recording</string>
+    <string name="op_bg_recording">Recording</string>
+    <string name="op_bg_recording_detail">The microphone is on, the recording is saved on this device</string>
+    <string name="op_bg_stop">Stop</string>
+    <string name="op_bg_open">Open VoiceSpace</string>
+    <string name="op_export_title">Export chat</string>
+    <string name="op_export_share">Share as text</string>
+    <string name="op_export_file">Save as a .txt file</string>
+    <string name="op_export_saved">File saved</string>
+    <string name="op_export_error">The chat could not be exported.</string>
     <string name="op_microphone_permission">Microphone access required</string>
     <string name="op_microphone_permission_detail">Allow recording in app settings or import an existing audio file.</string>
     <string name="op_imported_recording">Imported recording</string>

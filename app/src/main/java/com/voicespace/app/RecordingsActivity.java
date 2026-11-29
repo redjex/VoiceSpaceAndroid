@@ -25,7 +25,14 @@ import java.util.concurrent.Executors;
 
 /** Authenticated, local-first recording workspace. No microphone use before a user tap. */
 public final class RecordingsActivity extends Activity implements RecordingsView.Actions, AppLanguage.Listener, AppTheme.Listener {
-    private static final int MICROPHONE = 41, IMPORT = 42;
+    private static final int MICROPHONE = 41, IMPORT = 42, NOTIFICATIONS = 43, EXPORT = 44;
+    private boolean overlayAsked;
+    private String exportText;
+    private final RecordingService.Host serviceHost = new RecordingService.Host() {
+        @Override public boolean recording() { return recorder != null; }
+        @Override public long elapsedMs() { return recorder == null ? 0 : recorder.elapsedMs(); }
+        @Override public void stop() { finishRecording(); }
+    };
     private final Handler handler = new Handler(Looper.getMainLooper());
     // Process-wide serial ownership: rotation cannot start a second native job over the first.
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -168,6 +175,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             startLive(active, recorder);
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             render(); handler.post(meter);
+            if (RecordingService.enabled(this)) RecordingService.start(this, serviceHost);
         } catch (Exception error) {
             try { recorder.stop(); } catch (Exception ignored) { }
             new File(active.audioPath).delete(); recorder = null; active = null;
@@ -202,7 +210,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 });
                 handler.post(() -> {
                     if (isDestroyed() || live != session) return;
-                    live = null; liveEntry = null; working = false;
+                    live = null; liveEntry = null; working = false; releaseService();
                     entry.status = liveFailed || cancelRequested ? "failed" : entry.segments.isEmpty() ? "no_speech"
                             : speakerFailed[0] || entry.speakerCount == 0 ? "speaker_error" : "completed";
                     try { store.save(entry); } catch (Exception error) { message(getString(R.string.op_text_save_error), getString(R.string.op_text_save_detail)); }
@@ -213,7 +221,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             } catch (Exception | OutOfMemoryError error) {
                 handler.post(() -> {
                     if (isDestroyed() || live != session) return;
-                    liveFailed = true; live = null; liveEntry = null; working = false;
+                    liveFailed = true; live = null; liveEntry = null; working = false; releaseService();
                     workspace.setBusy(false);
                     workspace.showLive(entry, getString(R.string.op_live_unavailable));
                     if (recorder == null) {
@@ -244,8 +252,40 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             } else if (liveFailed) {
                 workspace.showTranscript(saved);
             }
-            render();
+            render(); releaseService();
         }
+    }
+    private void releaseService() { if (recorder == null && live == null) RecordingService.stop(this); }
+    @Override public void backgroundAccess(boolean overlay) {
+        if (!overlay) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+        } else if (!android.provider.Settings.canDrawOverlays(this)) {
+            overlayAsked = true;
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (android.content.ActivityNotFoundException missing) {
+                message(getString(R.string.set_bg_overlay), getString(R.string.set_bg_overlay_missing));
+            }
+        }
+    }
+    @Override public void exportChat(String title, String text) {
+        String name = title == null || title.trim().isEmpty() ? getString(R.string.op_new_recording) : title.trim();
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_export_title)
+                .setItems(new String[]{getString(R.string.op_export_share), getString(R.string.op_export_file)}, (dialog, which) -> {
+                    try {
+                        if (which == 0) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, name).putExtra(Intent.EXTRA_TEXT, text), null));
+                        else {
+                            exportText = text;
+                            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".txt"), EXPORT);
+                        }
+                    } catch (android.content.ActivityNotFoundException missing) {
+                        message(getString(R.string.op_export_title), getString(R.string.op_export_error));
+                    }
+                })
+                .setNegativeButton(R.string.op_cancel, null).show();
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
@@ -261,6 +301,16 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == EXPORT) {
+            String text = exportText; exportText = null;
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            try (java.io.OutputStream output = getContentResolver().openOutputStream(data.getData())) {
+                if (text == null || output == null) throw new java.io.IOException("No export target");
+                output.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                android.widget.Toast.makeText(this, R.string.op_export_saved, android.widget.Toast.LENGTH_SHORT).show();
+            } catch (Exception error) { message(getString(R.string.op_export_title), getString(R.string.op_export_error)); }
+            return;
+        }
         if (code != IMPORT || result != RESULT_OK || data == null || data.getData() == null || store == null) return;
         Uri uri = data.getData(); importing = true;
         workspace.setBusy(true);
@@ -552,17 +602,22 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     @Override protected void onResume() {
         super.onResume();
+        if (overlayAsked && workspace != null) { overlayAsked = false; workspace.refreshSettings(); }
         if (localMode) return;
         if (BuildConfig.AUTH_BASE_URL.isEmpty()) { returnToLogin(); return; }
         if (auth != null && workspace == null) auth.resume();
     }
+    @Override protected void onStart() { super.onStart(); RecordingService.appVisible = true; }
+    @Override protected void onStop() { RecordingService.appVisible = false; super.onStop(); }
     @Override protected void onPause() {
-        if (recorder != null) finishRecording();
+        if (recorder != null && !RecordingService.running) finishRecording();
         releasePlayer();
         if (auth != null) auth.pause();
         super.onPause();
     }
     @Override protected void onDestroy() {
+        if (recorder != null) finishRecording();
+        RecordingService.stop(this);
         handler.removeCallbacks(meter);
         closeProgress();
         cancelJob();

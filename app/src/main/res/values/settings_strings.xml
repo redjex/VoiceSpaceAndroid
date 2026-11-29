@@ -100,4 +100,12 @@
     <string name="set_legal_parts_title">Компоненты и оформление</string>
     <string name="set_legal_parts_1">Material Components for Android — Apache License 2.0. Значки Lucide — ISC. Иллюстрации 3dicons — CC0 1.0. Fluent Emoji — MIT.</string>
     <string name="set_legal_texts_title">Полные тексты лицензий</string>
+    <string name="set_bg_note_title">Запись останавливаете вы</string>
+    <string name="set_bg_note_body">В фоновом режиме микрофон продолжает работать, когда вы открываете другие приложения или гасите экран. Запись идёт, пока вы не остановите её сами, но не дольше часа. Аудио и текст остаются на устройстве.</string>
+    <string name="set_bg_section">Режим записи</string>
+    <string name="set_bg_record">Продолжать запись в фоне</string>
+    <string name="set_bg_record_sub">Если выключено, запись останавливается при выходе из приложения</string>
+    <string name="set_bg_overlay">Кнопка поверх приложений</string>
+    <string name="set_bg_overlay_sub">Таймер и кнопка остановки поверх других приложений. Нужно разрешение Android</string>
+    <string name="set_bg_overlay_missing">На этом устройстве нет экрана для выдачи разрешения. Остановить запись можно из уведомления.</string>
 </resources>

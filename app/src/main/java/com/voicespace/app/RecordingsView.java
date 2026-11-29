@@ -28,6 +28,8 @@ public final class RecordingsView extends LinearLayout {
         void models();
         default void leaveTranscript() { }
         default void cancelTranscription() { }
+        default void backgroundAccess(boolean overlay) { }
+        default void exportChat(String title, String text) { }
     }
     private static final int ON = AppTheme.ON;
     private static int ACCENT = AppTheme.ACCENT;
@@ -60,6 +62,10 @@ public final class RecordingsView extends LinearLayout {
     private String accountAvatarUrl;
     private AccountAvatarView headerAvatar, profileAvatar;
     private LinearLayout footer;
+    private View topBarView;
+    private float touchX, touchY;
+    private boolean pageDrag;
+    private android.view.VelocityTracker velocity;
     private FrameLayout workspace;
     private MaterialButton circularRecord;
     private float recordReveal;
@@ -141,6 +147,39 @@ public final class RecordingsView extends LinearLayout {
                         android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                         | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
+    }
+    // Vertical drags that start on the dock or header, or on a page too short to scroll, belong to the page, not to a button.
+    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            touchX = event.getX(); touchY = event.getY(); pageDrag = false;
+            return false;
+        }
+        if (event.getActionMasked() != android.view.MotionEvent.ACTION_MOVE || scroll == null || event.getPointerCount() > 1) return false;
+        float dy = event.getY() - touchY;
+        if (Math.abs(dy) <= android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()
+                || Math.abs(dy) < Math.abs(event.getX() - touchX)) return false;
+        boolean overlay = touchY >= workspace.getTop() + footer.getTop()
+                || topBarView != null && topBarView.getParent() != null && touchY < workspace.getTop() + topBarView.getBottom();
+        if (!overlay && (scroll.canScrollVertically(1) || scroll.canScrollVertically(-1))) return false;
+        pageDrag = true; touchY = event.getY();
+        velocity = android.view.VelocityTracker.obtain(); velocity.addMovement(event);
+        return true;
+    }
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (!pageDrag) return super.onTouchEvent(event);
+        velocity.addMovement(event);
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_MOVE) {
+            scroll.scrollBy(0, Math.round(touchY - event.getY())); touchY = event.getY();
+        } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+            if (action == android.view.MotionEvent.ACTION_UP) {
+                velocity.computeCurrentVelocity(1000);
+                scroll.fling(-Math.round(velocity.getYVelocity()));
+            }
+            velocity.recycle(); velocity = null; pageDrag = false;
+        }
+        return true;
     }
     public boolean navigateBack() {
         if (subPage != 0) { closePage(); return true; }
@@ -292,6 +331,7 @@ public final class RecordingsView extends LinearLayout {
         workspace.addView(topGlass, new FrameLayout.LayoutParams(-1, dp(24), Gravity.TOP));
         workspace.addView(bottomGlass, new FrameLayout.LayoutParams(-1, dp(24), Gravity.BOTTOM));
         final View topBar = pages != null ? pages.header(subPage) : header;
+        topBarView = topBar;
         topBar.setPadding(topBar.getPaddingLeft(), topBar.getPaddingTop() + insetTop, topBar.getPaddingRight(), topBar.getPaddingBottom());
         footer.setPadding(0, 0, 0, insetBottom);
         if (pages != null || tab != 3) workspace.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -384,6 +424,13 @@ public final class RecordingsView extends LinearLayout {
         target.post(() -> target.scrollTo(0, subReturnScroll));
     }
     void openModels() { actions.models(); }
+    public void refreshSettings() { rebuildKeepingScroll(); }
+    void toggleBackground(boolean overlay) {
+        boolean on = !(overlay ? RecordingService.overlay(getContext()) : RecordingService.enabled(getContext()));
+        if (overlay) RecordingService.setOverlay(getContext(), on); else RecordingService.setEnabled(getContext(), on);
+        if (on) actions.backgroundAccess(overlay);
+        rebuildKeepingScroll();
+    }
     TextView pageText(String value, int size, int color, boolean bold) { return text(value, size, color, bold); }
     private android.widget.ImageView image(int resource) {
         android.widget.ImageView image = new android.widget.ImageView(getContext());
@@ -418,6 +465,8 @@ public final class RecordingsView extends LinearLayout {
 
         LinearLayout preferences = settingsCard();
         preferences.addView(settingsRow(getContext().getString(R.string.ws_appearance), R.drawable.figma_appearance, () -> openPage(SettingsPages.APPEARANCE)));
+        settingsDivider(preferences);
+        preferences.addView(settingsRow(getContext().getString(R.string.ws_background), R.drawable.ic_lucide_mic, () -> openPage(SettingsPages.BACKGROUND)));
         settingsDivider(preferences);
         preferences.addView(settingsRow(getContext().getString(R.string.ws_change_language), R.drawable.figma_language, () -> AppLanguage.toggle(getContext())));
         cardEdges(preferences); page.addView(preferences, new LayoutParams(-1, -2)); gap(page, 20);
@@ -502,6 +551,14 @@ public final class RecordingsView extends LinearLayout {
             page.addView(cancel, new LayoutParams(-1, -2)); gap(page, 16);
         }
         messages = column(); page.addView(messages, new LayoutParams(-1, -2)); appendMessages();
+        RecordingStore.Entry shown = transcript;
+        if (shown != null && !recording && !busy && !exportText(shown).isEmpty()) {
+            MaterialButton export = button(getContext().getString(R.string.ws_export_chat), false);
+            export.setIconResource(R.drawable.ic_lucide_upload); export.setIconPadding(dp(8));
+            export.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+            export.setOnClickListener(v -> actions.exportChat(shown.title, exportHeader(shown) + exportText(shown)));
+            gap(page, 5); page.addView(export, new LayoutParams(-1, -2));
+        }
         LinearLayout indicator = row();
         indicator.setGravity(Gravity.CENTER);
         indicator.setBackground(surface(SURFACE, 20));
@@ -536,9 +593,7 @@ public final class RecordingsView extends LinearLayout {
             if (segment == null || segment.text == null || segment.text.trim().isEmpty()) continue;
             boolean right = "2".equals(segment.speaker);
             LinearLayout wrapper = column(); wrapper.setTag(shownSegments - 1); wrapper.setGravity(right ? Gravity.END : Gravity.START);
-            String speaker = segment.speaker == null || segment.speaker.isEmpty() ? getContext().getString(R.string.ws_speech)
-                    : segment.speaker.matches("[0-9]+") ? getContext().getString(R.string.ws_speaker, segment.speaker) : segment.speaker;
-            if (speaker.startsWith("Спикеры ")) speaker = getContext().getString(R.string.ws_speakers, speaker.substring(8));
+            String speaker = speakerName(segment);
             LinearLayout bubble = column(); bubble.setPadding(dp(13), dp(11), dp(13), dp(12));
             bubble.setBackground(surface(right ? ACCENT : SURFACE, 25));
             bubble.addView(text(speaker, 10, right ? 0x8FFFFFFF : MUTED, true)); gap(bubble, 4);
@@ -554,6 +609,28 @@ public final class RecordingsView extends LinearLayout {
             if (recording && AppTheme.motion()) { wrapper.setAlpha(0); wrapper.animate().alpha(1).setDuration(180).start(); }
         }
         if (follow) { ScrollView target = scroll; target.post(() -> target.fullScroll(FOCUS_DOWN)); }
+    }
+    private String speakerName(RecordingStore.Segment segment) {
+        String speaker = segment.speaker == null || segment.speaker.isEmpty() ? getContext().getString(R.string.ws_speech)
+                : segment.speaker.matches("[0-9]+") ? getContext().getString(R.string.ws_speaker, segment.speaker) : segment.speaker;
+        if (speaker.startsWith("Спикеры ")) speaker = getContext().getString(R.string.ws_speakers, speaker.substring(8));
+        return speaker;
+    }
+    private String exportHeader(RecordingStore.Entry entry) {
+        StringBuilder text = new StringBuilder(entry.title == null ? "" : entry.title.trim());
+        if (entry.createdAt > 0) text.append(text.length() > 0 ? "\n" : "").append(java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, getResources().getConfiguration().getLocales().get(0))
+                .format(new java.util.Date(entry.createdAt)));
+        return text.length() > 0 ? text.append("\n\n").toString() : "";
+    }
+    private String exportText(RecordingStore.Entry entry) {
+        StringBuilder text = new StringBuilder();
+        for (RecordingStore.Segment segment : entry.segments) {
+            if (segment == null || segment.text == null || segment.text.trim().isEmpty()) continue;
+            text.append('[').append(time(segment.startMs)).append("] ").append(speakerName(segment)).append(": ")
+                    .append(segment.text.trim()).append('\n');
+        }
+        return text.toString();
     }
     private String segmentKey(RecordingStore.Segment segment) {
         return segment == null ? "" : segment.startMs + "|" + segment.speaker + "|" + segment.text;

@@ -25,6 +25,8 @@
     <string name="ws_support">Поддержка</string>
     <string name="ws_support_message">Для распознавания откройте «Модели» и загрузите модели речи. Запись и импорт аудио доступны в приложении; во время обработки можно нажать «Отменить обработку».\n\nОтправка обращения в поддержку из приложения пока недоступна.</string>
     <string name="ws_appearance">Оформление</string>
+    <string name="ws_background">Запись в фоне</string>
+    <string name="ws_export_chat">Экспортировать чат</string>
     <string name="ws_appearance_message">Сейчас используется тёмное оформление. Переключение темы в этой версии не предусмотрено. Размер текста учитывает системные настройки Android.</string>
     <string name="ws_change_language">Сменить язык</string>
     <string name="ws_language_russian">Русский</string>

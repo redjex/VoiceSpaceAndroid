@@ -25,6 +25,16 @@
     <string name="op_save_interrupted">Сохранение прервано</string>
     <string name="op_save_recovery">Аудиофайл оставлен на устройстве. При следующем открытии приложение попробует восстановить запись. Проверьте свободное место.</string>
     <string name="op_finishing_transcription">Завершаем расшифровку…</string>
+    <string name="op_bg_channel">Запись</string>
+    <string name="op_bg_recording">Идёт запись</string>
+    <string name="op_bg_recording_detail">Микрофон включён, запись сохраняется на устройстве</string>
+    <string name="op_bg_stop">Остановить</string>
+    <string name="op_bg_open">Открыть VoiceSpace</string>
+    <string name="op_export_title">Экспорт чата</string>
+    <string name="op_export_share">Поделиться текстом</string>
+    <string name="op_export_file">Сохранить в файл .txt</string>
+    <string name="op_export_saved">Файл сохранён</string>
+    <string name="op_export_error">Не удалось экспортировать чат.</string>
     <string name="op_microphone_permission">Нужен доступ к микрофону</string>
     <string name="op_microphone_permission_detail">Разрешите запись в настройках приложения или импортируйте готовый аудиофайл.</string>
     <string name="op_imported_recording">Импортированная запись</string>

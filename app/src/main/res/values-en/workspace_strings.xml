@@ -25,6 +25,8 @@
     <string name="ws_support">Support</string>
     <string name="ws_support_message">To use speech recognition, open Models and download the speech models. You can record and import audio in the app; tap Cancel processing while processing is in progress.\n\nSending a support request from the app is not yet available.</string>
     <string name="ws_appearance">Appearance</string>
+    <string name="ws_background">Background recording</string>
+    <string name="ws_export_chat">Export chat</string>
     <string name="ws_appearance_message">The app currently uses a dark theme. Theme switching is not available in this version. Text size follows your Android system settings.</string>
     <string name="ws_change_language">Change language</string>
     <string name="ws_language_russian">Русский</string>

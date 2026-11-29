@@ -100,4 +100,12 @@
     <string name="set_legal_parts_title">Components and artwork</string>
     <string name="set_legal_parts_1">Material Components for Android — Apache License 2.0. Lucide icons — ISC. 3dicons illustrations — CC0 1.0. Fluent Emoji — MIT.</string>
     <string name="set_legal_texts_title">Full license texts</string>
+    <string name="set_bg_note_title">You stop the recording</string>
+    <string name="set_bg_note_body">In background mode the microphone keeps working while you open other apps or turn the screen off. Recording continues until you stop it yourself, for up to one hour. Audio and text stay on this device.</string>
+    <string name="set_bg_section">Recording mode</string>
+    <string name="set_bg_record">Keep recording in the background</string>
+    <string name="set_bg_record_sub">When off, recording stops as soon as you leave the app</string>
+    <string name="set_bg_overlay">Button over other apps</string>
+    <string name="set_bg_overlay_sub">A timer and a stop button on top of other apps. Requires an Android permission</string>
+    <string name="set_bg_overlay_missing">This device has no screen for granting the permission. You can stop the recording from the notification.</string>
 </resources>
