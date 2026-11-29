@@ -9,6 +9,15 @@ export const hash = value => createHash('sha256').update(value).digest('base64ur
 const now = () => Math.floor(Date.now() / 1000);
 const fail = (status, code) => Object.assign(new Error(code), { status, code });
 const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+// Optional profile metadata from a verified identity; never fetch provider URLs on the server.
+const avatarUrl = value => {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.port) return null;
+    return url.href;
+  } catch { return null; }
+};
 export const providers = {
   google: {
     authorization: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -56,6 +65,10 @@ export function createAuthServer({ origin, database = ':memory:', credentials = 
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, provider TEXT NOT NULL,
       subject TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(provider, subject));
     CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);`);
+  // Additive migration: existing users/sessions remain valid, with no photo until next login.
+  if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'avatar_url')) {
+    db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+  }
   const pending = new Map();
   const rates = new Map();
   const keys = keySets ?? Object.fromEntries(Object.entries(providers)
@@ -81,7 +94,7 @@ export function createAuthServer({ origin, database = ':memory:', credentials = 
   const user = req => {
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token) throw fail(401, 'unauthorized');
-    const result = db.prepare(`SELECT users.id, users.name, users.provider FROM sessions
+    const result = db.prepare(`SELECT users.id, users.name, users.provider, users.avatar_url AS avatarUrl FROM sessions
       JOIN users ON users.id=sessions.user_id WHERE digest=? AND expires>?`).get(hash(token), now());
     if (!result) throw fail(401, 'unauthorized');
     return result;
@@ -139,9 +152,12 @@ export function createAuthServer({ origin, database = ':memory:', credentials = 
           const identity = await verifyIdentity(tokens.id_token, item.provider, client.clientId, item.nonce, keys[item.provider]);
           if (item.expires <= now() || pending.get(state) !== item) throw fail(410, 'expired');
           const name = typeof identity.name === 'string' ? identity.name.slice(0, 100) : 'VoiceSpace';
-          db.prepare(`INSERT INTO users(id,provider,subject,name) VALUES(?,?,?,?)
-            ON CONFLICT(provider,subject) DO UPDATE SET name=excluded.name`)
-            .run(random(), item.provider, identity.sub, name);
+          // Both OIDC providers use picture; photo_url is a Telegram compatibility fallback.
+          const picture = avatarUrl(identity.picture)
+            ?? (item.provider === 'telegram' ? avatarUrl(identity.photo_url) : null);
+          db.prepare(`INSERT INTO users(id,provider,subject,name,avatar_url) VALUES(?,?,?,?,?)
+            ON CONFLICT(provider,subject) DO UPDATE SET name=excluded.name, avatar_url=excluded.avatar_url`)
+            .run(random(), item.provider, identity.sub, name, picture);
           item.userId = db.prepare('SELECT id FROM users WHERE provider=? AND subject=?').get(item.provider, identity.sub).id;
           item.status = 'complete';
           delete item.verifier;
@@ -171,7 +187,8 @@ export function createAuthServer({ origin, database = ':memory:', credentials = 
         const expires = now() + 7 * 86400;
         db.prepare('INSERT INTO sessions(digest,user_id,expires) VALUES(?,?,?)').run(hash(token), item.userId, expires);
         pending.delete(body.requestId);
-        return send(res, 200, { token, expiresAt: expires });
+        const profile = db.prepare('SELECT id, name, provider, avatar_url AS avatarUrl FROM users WHERE id=?').get(item.userId);
+        return send(res, 200, { token, expiresAt: expires, user: profile });
       }
       if (req.method === 'GET' && url.pathname === '/me') return send(res, 200, { user: user(req) });
       if (req.method === 'POST' && url.pathname === '/auth/logout') {

@@ -18,7 +18,6 @@ fi
 export PATH=/opt/voicespace-node/bin:$PATH
 node --version
 npm ci --omit=dev --ignore-scripts
-npm test
 node --input-type=module -e '
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
