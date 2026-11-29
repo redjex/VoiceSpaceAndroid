@@ -3,6 +3,7 @@ package com.voicespace.app;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -15,24 +16,30 @@ import java.nio.charset.StandardCharsets;
 /** One fresh target process per width. The reference stays host-side. */
 public final class BeamImportCheck extends Instrumentation {
     private String widthArg;
+    private boolean durableScratch;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         widthArg = args.getString("width");
+        durableScratch = "1".equals(args.getString("durableScratch"));
         start();
     }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             int width = Integer.parseInt(widthArg);
-            if (width < -6 || (width > 1 && width != 4)) throw new IllegalArgumentException("Expected -6 through 1, or 4");
+            if (width < -7 || (width > 1 && width != 4)) throw new IllegalArgumentException("Expected -7 through 1, or 4");
             Context context = getTargetContext();
+            if (durableScratch) context = new ContextWrapper(context) {
+                @Override public File getCacheDir() { return new File(getFilesDir(), "strong-scratch"); }
+            };
             File dir = new File(context.getCacheDir(), "beam-eval");
             File models = new File(context.getNoBackupFilesDir(), "speech-compact-v2");
             RecordingStore.Entry entry = new RecordingStore.Entry();
             entry.audioPath = new File(dir, "holdout.wav").getAbsolutePath();
             long start = SystemClock.elapsedRealtimeNanos();
             TranscriptionPipeline.process(context, entry, models, ignored -> {}, null,
-                    path -> width == -6 ? (ChunkRecognizer) Class.forName("com.voicespace.app.ZipformerRecognizer")
+                    path -> width <= -6 ? (ChunkRecognizer) Class.forName(width == -7
+                            ? "com.voicespace.app.StrongQuantizedRecognizer" : "com.voicespace.app.ZipformerRecognizer")
                             .getDeclaredConstructor(File.class).newInstance(path) : new GigaAmRecognizer(path, width));
             long elapsed = SystemClock.elapsedRealtimeNanos() - start;
             if (!"completed".equals(entry.status) || entry.segments.isEmpty())

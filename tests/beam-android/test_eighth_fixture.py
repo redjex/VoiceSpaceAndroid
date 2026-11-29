@@ -15,13 +15,17 @@ def rows(path):
 
 
 class EighthFixtureTest(unittest.TestCase):
+    fixture_folder = 'distinct-blind'
+    freeze_file = 'eighth-freeze.json'
+    extra_exclusions = ()
+
     def test_disjoint_audio_and_transcripts(self):
-        folder = BUILD / 'distinct-blind'
-        frozen = json.loads((HERE/'eighth-freeze.json').read_text())
+        folder = BUILD / self.fixture_folder
+        frozen = json.loads((HERE/self.freeze_file).read_text())
         for key, name in [('audioSHA256', 'holdout.wav'), ('referenceSHA256', 'reference.txt'), ('clipsSHA256', 'clips.jsonl')]:
             self.assertEqual(frozen[key], sha256((folder/name).read_bytes()).hexdigest())
         ids, hashes = set(), set()
-        for name in ('beam-eval', 'beam-blind', 'ctc-fusion-blind', 'chunk-blind', 'phone-blind', 'clean-phone-blind'):
+        for name in ('beam-eval', 'beam-blind', 'ctc-fusion-blind', 'chunk-blind', 'phone-blind', 'clean-phone-blind') + self.extra_exclusions:
             for r in rows(BUILD/name/'clips.jsonl'):
                 ids.add(r['id']); hashes.add(r['pcm_sha256'])
         cache = EVAL/'cache'

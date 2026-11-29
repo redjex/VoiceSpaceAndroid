@@ -14,13 +14,15 @@ mode.add_argument('--chunk-blind', action='store_true', help='Also exclude the f
 mode.add_argument('--phone-blind', action='store_true', help='Also exclude the fifth (chunking) holdout')
 mode.add_argument('--clean-phone-blind', action='store_true', help='Also exclude the sixth holdout and phone train/dev')
 mode.add_argument('--distinct-blind', action='store_true', help='Also exclude the seventh holdout')
+mode.add_argument('--strong-blind', action='store_true', help='Also exclude the eighth holdout')
 args = p.parse_args()
 previous = []
 if any(vars(args).values()):
     names = ['beam-eval', 'beam-blind', 'ctc-fusion-blind', 'chunk-blind', 'phone-blind']
     names.append('clean-phone-blind')
     names.append('distinct-blind')
-    generation = 6 if args.distinct_blind else 5 if args.clean_phone_blind else 4 if args.phone_blind else 3 if args.chunk_blind else 2 if args.ctc_fusion else 1
+    names.append('strong-blind')
+    generation = 7 if args.strong_blind else 6 if args.distinct_blind else 5 if args.clean_phone_blind else 4 if args.phone_blind else 3 if args.chunk_blind else 2 if args.ctc_fusion else 1
     folders = names[:generation]
     for folder in folders:
         rows = (out.with_name(folder)/'clips.jsonl').read_text('utf8').splitlines()
@@ -47,7 +49,7 @@ for name, r in prior.items():
     used.add(sha(pcm(data)))
 groups = []
 excluded = set(prior)
-if args.ctc_fusion or args.chunk_blind or args.phone_blind or args.clean_phone_blind or args.distinct_blind:
+if previous and generation >= 2:
     assert len(list((cache/'round2-final').glob('*.wav'))) == 4
     for wav in cache.rglob('*.wav'):
         excluded.add(wav.relative_to(cache).as_posix())
@@ -56,7 +58,7 @@ if previous:
     excluded.update(r['id'] for r in previous)
     used.update(r['pcm_sha256'] for r in previous)
 train_ids = set()
-if args.clean_phone_blind or args.distinct_blind:
+if previous and generation >= 5:
     train = json.loads((out.parent/'phone-adapt/manifest.json').read_text('utf8'))
     train_ids.update(r[1] for r in train)
     used.update(r[4] for r in train)

@@ -1,0 +1,7 @@
+{
+  "audioSHA256": "40703ddc596a7c867a3df801f1ee686d96b671767243736e213aeab979fd0d06",
+  "referenceSHA256": "9a2d5a900af6390ce81ac5c52af23288e74421775e57af4c5640c7d24966c011",
+  "clipsSHA256": "dc6da94f93146a720ae9573334228bfb0ab13dd44ccdd221ed1446c42db04966",
+  "baseline": -2,
+  "schedule": [-2, -7, -7, -2]
+}

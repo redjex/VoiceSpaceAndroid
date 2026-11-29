@@ -17,7 +17,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dir', type=Path, default=HERE.parents[1] / 'build/beam-eval')
     p.add_argument('--serial', default='emulator-5554')
-    p.add_argument('--widths', type=int, choices=(-6, -5, -4, -3, -2, -1, 0, 1, 4), nargs='+', default=[1, 4])
+    p.add_argument('--widths', type=int, choices=(-7, -6, -5, -4, -3, -2, -1, 0, 1, 4), nargs='+', default=[1, 4])
     p.add_argument('--adapter', type=Path, help='Frozen adapter file; install with same basename in private model directory')
     schedule = p.add_mutually_exclusive_group()
     schedule.add_argument('--paired', action='store_true', help='Run frozen CTC schedule 0,-2,-2,0,-1 in fresh processes')
@@ -25,6 +25,7 @@ def main():
     schedule.add_argument('--phone-paired', action='store_true', help='Run frozen phone schedule -2,-4,-4,-2')
     schedule.add_argument('--clean-phone-paired', action='store_true', help='Run frozen clean-phone schedule -2,-5,-5,-2')
     schedule.add_argument('--distinct-paired', action='store_true', help='Run eighth holdout schedule -2,-6,-6,-2')
+    schedule.add_argument('--strong-paired', action='store_true', help='Run ninth holdout schedule -2,-7,-7,-2')
     args = p.parse_args()
     if len(set(args.widths)) != len(args.widths):
         p.error('Duplicate width')
@@ -38,6 +39,8 @@ def main():
     def call(*cmd, **kwargs):
         return subprocess.check_output([adb, '-s', args.serial, *cmd], **kwargs)
     pkg, remote = 'com.voicespace.app', 'cache/beam-eval'
+    durable = args.strong_paired or -7 in args.widths
+    if durable: remote = 'files/strong-scratch/beam-eval'
     def apk_hash(package):
         apk = call('shell', 'pm', 'path', package).decode().splitlines()[0].removeprefix('package:')
         return call('shell', 'sha256sum', apk).decode().split()[0]
@@ -59,8 +62,9 @@ def main():
                   fingerprint=call('shell', 'getprop', 'ro.build.fingerprint').decode().strip(), referenceWords=len(ref), runs=[])
     manifest = args.dir / 'clips.jsonl'
     eighth = args.distinct_paired or args.dir.name == 'distinct-blind'
-    if eighth or args.clean_phone_paired or args.dir.name == 'clean-phone-blind':
-        fixture = json.loads((HERE / ('eighth-freeze.json' if eighth else 'seventh-freeze.json')).read_text('utf8'))
+    ninth = args.strong_paired or args.dir.name == 'strong-blind'
+    if eighth or ninth or args.clean_phone_paired or args.dir.name == 'clean-phone-blind':
+        fixture = json.loads((HERE / ('ninth-freeze.json' if ninth else 'eighth-freeze.json' if eighth else 'seventh-freeze.json')).read_text('utf8'))
         report['clipsSHA256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
         if any(report[k] != fixture[k] for k in ('audioSHA256', 'referenceSHA256', 'clipsSHA256')):
             raise ValueError('Fixture changed since freeze')
@@ -76,16 +80,17 @@ def main():
     if args.chunk_paired or phone_pair:
         if not domains: raise ValueError('Missing chunker clip manifest')
         report['clipsSHA256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
-    paired = args.paired or args.chunk_paired or phone_pair or args.distinct_paired
+    acoustic_pair = args.distinct_paired or args.strong_paired
+    paired = args.paired or args.chunk_paired or phone_pair or acoustic_pair
     if paired:
         args.widths = [-2, -4, -4, -2] if args.phone_paired else [-2, -3, -3, -2] if args.chunk_paired else [0, -2, -2, 0, -1]
         if args.clean_phone_paired: args.widths = [-2, -5, -5, -2]
-        if args.distinct_paired: args.widths = fixture['schedule']
+        if acoustic_pair: args.widths = fixture['schedule']
         model = 'no_backup/speech-compact-v2/ru-ctc.lm'
         lm = HERE.parents[1] / 'build/ctc-fusion/ru-ctc.lm'
         report.update(schedule=args.widths, appAPK=apk_hash(pkg), testAPK=apk_hash(pkg+'.test'),
                       lmSHA256=hashlib.sha256(lm.read_bytes()).hexdigest())
-        if args.distinct_paired: report['installedModels'] = installed_models()
+        if acoustic_pair: report['installedModels'] = installed_models()
         if call('shell', 'run-as', pkg, 'sha256sum', model).decode().split()[0] != report['lmSHA256']:
             raise ValueError('Device LM hash mismatch')
         if phone_pair:
@@ -127,6 +132,7 @@ def main():
         if phone_pair: verify_adapter()
         call('shell', 'run-as', pkg, 'rm', '-f', f'{remote}/width-{width}.json')
         output = call('shell', 'am', 'instrument', '-w', '-r', '-e', 'width', str(width),
+                      *(['-e', 'durableScratch', '1'] if durable else []),
                       f'{pkg}.test/{pkg}.BeamImportCheck').decode('utf8')
         if 'INSTRUMENTATION_CODE: -1' not in output:
             raise RuntimeError(output)
@@ -151,7 +157,7 @@ def main():
                               for d,n in Counter(domains).items()}
         print(json.dumps(row), flush=True)
         report['runs'].append(row)
-        if args.distinct_paired and index == len(args.widths) - 1 and installed_models() != report['installedModels']:
+        if acoustic_pair and index == len(args.widths) - 1 and installed_models() != report['installedModels']:
             raise ValueError('Installed model files changed during pair')
         temp = summary.with_suffix('.tmp')
         temp.write_text(json.dumps(report, indent=2) + '\n', 'utf8')

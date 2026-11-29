@@ -1,5 +1,23 @@
 # Android greedy vs. beam import check
 
+## Ninth holdout: strong quantized model
+
+**Frozen before inference; Android measurements pending.** The [fixture hashes and paired order](ninth-freeze.json) cover 100 new OpenSTT calls (657 words) and 100 new YouTube clips (515 words), 475.990 s total. The fixture alternates sources with 250 ms gaps. Exact clip IDs and decoded PCM were excluded against the original evaluation, all seven prior montages, cached WAVs, and phone train/dev (basenames and PCM). Speaker and pretraining overlap are unknown.
+
+```powershell
+python tests/evaluation/beam_holdout.py --strong-blind
+python tests/beam-android/test_ninth_fixture.py
+```
+
+After the zip parity test releases the emulator and the test APK with `StrongQuantizedRecognizer(File)` and its model have been provisioned, run:
+
+```powershell
+python tests/beam-android/run.py --dir build/strong-blind --strong-paired
+python tests/beam-android/clip_scores.py build/strong-blind
+```
+
+The order is `-2,-7,-7,-2`, each a fresh-process full import. The runner records APK and installed model hashes, elapsed time, overall and per-source WER in `build/strong-blind/android-paired.json`.
+
 ## Eighth holdout: distinct acoustic model
 
 **Keep `-2` for accuracy.** The Zipformer (`-6`) finished faster in both run orders on this emulator, but made 407 more word errors. Deletions rose from 62 to 529. Both selectors reproduced their error counts on calls and YouTube when the order was reversed.

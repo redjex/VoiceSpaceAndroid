@@ -30,11 +30,17 @@ final class ZipformerRecognizer implements ChunkRecognizer {
     }
 
     @Override public List<RecordingStore.Segment> recognize(float[] samples, Consumer<String> progress) {
+        return recognizeObserved(samples, null);
+    }
+
+    // Test probe sees the native result from this decode, before word assembly.
+    List<RecordingStore.Segment> recognizeObserved(float[] samples, Consumer<OfflineRecognizerResult> observer) {
         OfflineStream stream = engine.createStream();
         try {
             stream.acceptWaveform(samples, 16000);
             engine.decode(stream);
             OfflineRecognizerResult result = engine.getResult(stream);
+            if (observer != null) observer.accept(result);
             String[] pieces = result.getTokens();
             float[] times = result.getTimestamps();
             if (pieces.length != times.length) throw new IllegalStateException("Token/timestamp mismatch");
