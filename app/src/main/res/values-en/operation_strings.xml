@@ -43,10 +43,10 @@
     <string name="op_operation_active">Recording or processing in progress</string>
     <string name="op_account_wait">Finish recording or wait for processing to complete before switching accounts.</string>
     <string name="op_sign_in_title">Sign in to your account</string>
-    <string name="op_sign_in_detail">Sign in with Telegram or Google? Local recordings will remain on this device, separate from account recordings.</string>
+    <string name="op_sign_in_detail">Sign in with Telegram or Google to sync recordings to the cloud? All local recordings stay on this device.</string>
     <string name="op_sign_in">Sign in</string>
     <string name="op_sign_out_title">Sign out?</string>
-    <string name="op_sign_out_detail">Recordings will remain on this device and will be available when you sign in to the same account.</string>
+    <string name="op_sign_out_detail">Your sign-in key will be removed from this device and cloud sync will stop. All local recordings will remain available offline.</string>
     <string name="op_sign_out">Sign out</string>
     <string name="op_playback_error">Could not play audio</string>
     <string name="op_audio_unsupported">This device does not support the audio format.</string>

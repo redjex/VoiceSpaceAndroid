@@ -1,5 +1,5 @@
 <resources>
-    <string name="entry_auth_confirmation">Confirm sign-in</string>
+    <string name="entry_auth_confirmation">Sign-in not confirmed</string>
     <string name="entry_auth_browser_message">Finish signing in in your browser, then return to VoiceSpace.</string>
     <string name="entry_cancel">Cancel</string>
     <string name="entry_error_cancelled">Sign-in cancelled. You can try again.</string>

@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Browser OIDC coordinator; identity comes from a successful server exchange or /me. */
+/** Browser OIDC coordinator; local session opens immediately, server sync runs in background. */
 final class AuthController {
     interface Listener {
         void openBrowser(String url);
@@ -45,9 +45,52 @@ final class AuthController {
     private static synchronized void clearHandoff() { handoffToken = handoffUser = null; }
 
     AuthController(AuthClient client, Listener listener) { this.client = client; this.listener = listener; }
+    static JSONObject loadLocal(AuthClient client) {
+        try { return client.load(); }
+        catch (Exception unreadable) { client.clear(); return new JSONObject(); }
+    }
+    static boolean hasPendingAuth(JSONObject state) {
+        return state != null && state.has("requestId") && state.optLong("expires") > System.currentTimeMillis();
+    }
+    static boolean hasToken(JSONObject state) {
+        return state != null && !state.optString("token").isEmpty();
+    }
+    static JSONObject cachedUser(JSONObject state) {
+        return state == null ? null : state.optJSONObject("user");
+    }
     void resume() { resumed = true; restore(); }
     void pause() { resumed = false; main.removeCallbacks(poll); }
     void destroy() { destroyed = true; pause(); worker.shutdownNow(); }
+    void syncInBackground() {
+        if (destroyed || BuildConfig.AUTH_BASE_URL.isEmpty()) return;
+        int version = generation;
+        worker.execute(() -> {
+            try {
+                JSONObject state = loadLocal(client);
+                if (!hasToken(state)) return;
+                String token = state.getString("token");
+                JSONObject handedOff = consumeHandoff(token);
+                JSONObject user = handedOff != null ? handedOff
+                        : client.request("/me", null, token).getJSONObject("user");
+                state.put("user", user);
+                client.save(state);
+                main.post(() -> {
+                    if (destroyed || version != generation) return;
+                    verifiedToken = token; verifiedUser = user;
+                    listener.signedIn(user);
+                });
+            } catch (AuthClient.AuthError error) {
+                if ("unauthorized".equals(error.getMessage())) {
+                    client.clear();
+                    main.post(() -> {
+                        if (destroyed || version != generation) return;
+                        verifiedToken = null; verifiedUser = null;
+                        listener.signedOut();
+                    });
+                }
+            } catch (Exception ignored) { /* Offline or transient failure: keep local session. */ }
+        });
+    }
     interface Work { Runnable run() throws Exception; }
     private void execute(Work work) {
         if (running || destroyed) return;
@@ -114,15 +157,17 @@ final class AuthController {
                     }
                 };
                 state = new JSONObject().put("token", result.getString("token"));
-                client.save(state);
                 JSONObject exchangedUser = result.optJSONObject("user");
                 if (exchangedUser != null && !exchangedUser.optString("id").isEmpty()) {
+                    state.put("user", exchangedUser);
+                    client.save(state);
                     String token = state.getString("token");
                     return () -> {
                         verifiedToken = token; verifiedUser = exchangedUser;
                         listener.signedIn(exchangedUser);
                     };
                 }
+                client.save(state);
             }
             if (!state.has("token")) return listener::signedOut;
             try {
@@ -130,6 +175,8 @@ final class AuthController {
                 JSONObject handedOff = consumeHandoff(token);
                 JSONObject user = handedOff != null ? handedOff
                         : client.request("/me", null, token).getJSONObject("user");
+                state.put("user", user);
+                client.save(state);
                 return () -> {
                     verifiedToken = token; verifiedUser = user;
                     listener.signedIn(user);
@@ -159,16 +206,17 @@ final class AuthController {
     }
     void logout() {
         clearHandoff(); verifiedToken = null; verifiedUser = null;
-        execute(() -> {
-            JSONObject state = client.load();
-            if (state.has("token")) {
-                try { client.request("/auth/logout", new JSONObject(), state.getString("token")); }
-                catch (AuthClient.AuthError error) {
-                    if (!"unauthorized".equals(error.getMessage())) throw error;
+        generation++;
+        main.removeCallbacks(poll);
+        worker.execute(() -> {
+            try {
+                JSONObject state = client.load();
+                if (state.has("token") && !BuildConfig.AUTH_BASE_URL.isEmpty()) {
+                    client.request("/auth/logout", new JSONObject(), state.getString("token"));
                 }
-            }
-            client.clear();
-            return listener::signedOut;
+            } catch (Exception ignored) { /* Local sign-out must work offline. */ }
+            finally { client.clear(); }
+            main.post(() -> { if (!destroyed) listener.signedOut(); });
         });
     }
 }

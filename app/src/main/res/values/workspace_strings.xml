@@ -60,4 +60,9 @@
     <string name="ws_processing">Обработка…</string>
     <string name="ws_no_text_found">Текст не обнаружен</string>
     <string name="ws_no_text">Без текста</string>
+    <string name="ws_download_models_action">Скачать модели</string>
+    <string name="ws_downloading_progress">Загрузка · %1$d%%</string>
+    <string name="ws_export_share_sub">Отправить в мессенджер или другое приложение</string>
+    <string name="ws_export_file_sub">Сохранить расшифровку в текстовый файл на устройстве</string>
+    <string name="ws_models_verify_sub">Проверить целостность файлов и докачать недостающие</string>
 </resources>

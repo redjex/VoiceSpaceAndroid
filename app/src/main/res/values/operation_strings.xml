@@ -43,10 +43,10 @@
     <string name="op_operation_active">Идёт запись или обработка</string>
     <string name="op_account_wait">Завершите запись или дождитесь окончания обработки перед сменой аккаунта.</string>
     <string name="op_sign_in_title">Войти в аккаунт</string>
-    <string name="op_sign_in_detail">Войти через Telegram или Google? Локальные записи останутся на устройстве, отдельно от записей аккаунта.</string>
+    <string name="op_sign_in_detail">Войти через Telegram или Google для синхронизации записей с облаком? Все локальные записи останутся на устройстве.</string>
     <string name="op_sign_in">Войти</string>
     <string name="op_sign_out_title">Выйти из аккаунта?</string>
-    <string name="op_sign_out_detail">Записи останутся на этом устройстве и будут доступны после входа в тот же аккаунт.</string>
+    <string name="op_sign_out_detail">Ключ авторизации будет удалён с устройства, облачная синхронизация отключится. Все локальные записи останутся доступны без интернета.</string>
     <string name="op_sign_out">Выйти</string>
     <string name="op_playback_error">Не удалось воспроизвести</string>
     <string name="op_audio_unsupported">Формат аудио не поддерживается устройством.</string>

@@ -2,8 +2,6 @@ package com.voicespace.app;
 
 import android.Manifest;
 import android.app.Activity;
-import androidx.appcompat.app.AlertDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.Intent;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -16,7 +14,6 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.WindowInsets;
-import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -37,7 +34,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     // Process-wide serial ownership: rotation cannot start a second native job over the first.
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static volatile boolean speechWorkerRunning;
+    private AuthClient authClient;
     private AuthController auth;
+    private CloudSync cloudSync;
+    private String syncUserId, syncToken;
     private boolean localMode;
     private RecordingStore store;
     private RecordingsView workspace;
@@ -51,18 +51,23 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     private boolean importing;
     private SpeechModels speechModels;
     private java.util.concurrent.Future<?> job;
-    private AlertDialog progressDialog;
-    private TextView progressText;
-    private android.widget.ProgressBar modelProgress;
-    private boolean working;
+    private boolean working, signingOut;
+    private int downloadPercent;
     private volatile Thread jobThread;
     private volatile boolean cancelRequested;
     private java.util.List<RecordingStore.Entry> entries = new java.util.ArrayList<>();
+    private long lastAutosaveMs;
     private final Runnable meter = new Runnable() {
         @Override public void run() {
             if (recorder == null) return;
             if (!recorder.isRecording()) { finishRecording(); return; }
-            if (workspace != null) workspace.updateElapsed(recorder.elapsedMs());
+            long elapsed = recorder.elapsedMs();
+            if (active != null && elapsed - lastAutosaveMs >= 5000) {
+                active.durationMs = elapsed;
+                lastAutosaveMs = elapsed;
+                try { store.save(active); } catch (Exception ignored) { }
+            }
+            if (workspace != null) workspace.updateElapsed(elapsed);
             handler.postDelayed(this, 250);
         }
     };
@@ -73,7 +78,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
 
     @Override public void onAppLanguageChanged() {
         if (workspace != null) {
-            workspace.setModelStatus(speechModels.storageSummary());
+            syncModelMeta();
             workspace.refreshLanguage();
             render();
         }
@@ -92,48 +97,79 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         getWindow().setStatusBarColor(AppTheme.BG);
         getWindow().setNavigationBarColor(AppTheme.BG);
-        TextView loading = new TextView(this);
-        loading.setText(R.string.op_opening_recordings); loading.setGravity(android.view.Gravity.CENTER);
-        loading.setTextColor(AppTheme.MUTED); loading.setBackgroundColor(AppTheme.BG);
-        setContentView(loading);
         if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
                     if (workspace == null || !workspace.navigateBack()) finish();
                 });
-        localMode = getIntent().getBooleanExtra("local_mode", false);
-        if (localMode) {
-            openWorkspace("device", getString(R.string.op_local_account));
-            return;
-        }
-        auth = new AuthController(new AuthClient(this), new AuthController.Listener() {
+        authClient = new AuthClient(this);
+        cloudSync = new CloudSync(this);
+        org.json.JSONObject localState = AuthController.loadLocal(authClient);
+        boolean hasToken = AuthController.hasToken(localState);
+        org.json.JSONObject cachedUser = AuthController.cachedUser(localState);
+        syncToken = hasToken ? localState.optString("token", null) : null;
+        syncUserId = cachedUser != null ? cachedUser.optString("id", null) : null;
+        localMode = !hasToken;
+        String displayName = localMode ? getString(R.string.op_local_account)
+                : cachedUser != null ? cachedUser.optString("name", "") : "";
+        String avatarUrl = !localMode && cachedUser != null && !cachedUser.isNull("avatarUrl")
+                ? cachedUser.optString("avatarUrl", null) : null;
+        openWorkspace(displayName, avatarUrl);
+        auth = new AuthController(authClient, new AuthController.Listener() {
             @Override public void openBrowser(String url) { }
             @Override public void busy(boolean busy) { }
-            @Override public void waiting() { returnToLogin(); }
+            @Override public void waiting() { }
             @Override public void signedIn(org.json.JSONObject user) {
-                if (workspace != null) return;
-                String id = user.optString("id");
-                if (id.isEmpty()) { returnToLogin(); return; }
-                openWorkspace(id, user.optString("name", ""));
-                workspace.setAccountAvatarUrl(user.isNull("avatarUrl") ? null : user.optString("avatarUrl", null));
+                localMode = false;
+                syncUserId = user.optString("id", null);
+                org.json.JSONObject latest = AuthController.loadLocal(authClient);
+                syncToken = AuthController.hasToken(latest) ? latest.optString("token", null) : null;
+                if (workspace != null) {
+                    String avatar = user.isNull("avatarUrl") ? null : user.optString("avatarUrl", null);
+                    workspace.setAccount(user.optString("name", ""), avatar, false);
+                }
+                triggerSync();
             }
-            @Override public void signedOut() { returnToLogin(); }
-            @Override public void error(String code) {
-                if ("unauthorized".equals(code)) { returnToLogin(); return; }
-                new MaterialAlertDialogBuilder(RecordingsActivity.this).setTitle(R.string.op_account_error)
-                        .setMessage(R.string.op_check_connection)
-                        .setPositiveButton(R.string.op_retry, (dialog, which) -> auth.restore())
-                        .setNegativeButton(R.string.op_close, (dialog, which) -> finish()).show();
+            @Override public void signedOut() {
+                localMode = true;
+                syncUserId = null; syncToken = null;
+                if (cloudSync != null) cloudSync.cancel();
+                if (signingOut) {
+                    signingOut = false;
+                    getSharedPreferences("onboarding", MODE_PRIVATE).edit().putBoolean("signed_out", true).apply();
+                    Intent login = new Intent(RecordingsActivity.this, MainActivity.class)
+                            .putExtra("show_login", true)
+                            .putExtra("signed_out", true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(login);
+                    finish();
+                    return;
+                }
+                if (workspace != null) workspace.setAccount(getString(R.string.op_local_account), null, true);
             }
+            @Override public void error(String code) { }
         });
+        if (hasToken) {
+            triggerSync();
+            auth.syncInBackground();
+        }
     }
-    private void openWorkspace(String owner, String name) {
-        store = new RecordingStore(this, owner, localMode);
+    private void triggerSync() {
+        if (cloudSync == null || store == null || localMode || syncUserId == null || syncToken == null) return;
+        cloudSync.syncAsync(store, syncUserId, syncToken, () -> handler.post(() -> {
+            if (isDestroyed() || isFinishing() || store == null) return;
+            entries = store.list();
+            render();
+        }));
+    }
+    private void openWorkspace(String name, String avatarUrl) {
+        store = new RecordingStore(this);
         entries = speechWorkerRunning ? store.list() : store.recoverInterrupted();
         workspace = new RecordingsView(this, name, this);
         workspace.setLocalMode(localMode);
+        if (avatarUrl != null) workspace.setAccountAvatarUrl(avatarUrl);
         speechModels = new SpeechModels(this);
         workspace.setModelsReady(speechModels.ready());
-        workspace.setModelStatus(speechModels.storageSummary());
+        syncModelMeta();
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             workspace.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -144,6 +180,12 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             });
         } else workspace.setFitsSystemWindows(true);
         setContentView(workspace); render();
+    }
+    private void syncModelMeta() {
+        if (workspace == null || speechModels == null) return;
+        long total = speechModels.totalBytes(), remaining = speechModels.remainingBytes();
+        workspace.setModelStatus(speechModels.storageSummary());
+        workspace.setModelSizes(speechModels.localizedMb(total), speechModels.localizedMb(remaining), remaining < total && remaining > 0);
     }
     private void returnToLogin() {
         startActivity(new Intent(this, MainActivity.class).putExtra("show_login", true)
@@ -164,10 +206,11 @@ public final class RecordingsActivity extends Activity implements RecordingsView
     }
     private void startRecording() {
         if (store == null || recorder != null) return;
-        if (!speechModels.ready()) { models(); return; }
+        if (!speechModels.ready()) { workspace.openModelsPage(null); return; }
         if (speechWorkerRunning) { message(getString(R.string.op_models_busy), getString(R.string.op_wait_processing)); return; }
         active = store.create(getString(R.string.op_new_recording), ".wav");
         active.status = "recording";
+        lastAutosaveMs = 0;
         recorder = new PcmRecorder();
         try {
             store.save(active);
@@ -200,6 +243,8 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                         LiveTranscriber.Update latest = pending.getAndSet(null);
                         if (isDestroyed() || live != session) return;
                         entry.segments = latest.segments; entry.speakerCount = latest.speakers;
+                        entry.durationMs = Math.max(entry.durationMs, capture.elapsedMs());
+                        lastAutosaveMs = entry.durationMs;
                         speakerFailed[0] = latest.speakerFailed;
                         try { store.save(entry); }
                         catch (Exception error) { liveFailed = true; }
@@ -216,6 +261,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     try { store.save(entry); } catch (Exception error) { message(getString(R.string.op_text_save_error), getString(R.string.op_text_save_detail)); }
                     entries = store.list(); workspace.setBusy(false); render();
                     workspace.showTranscript(entry);
+                    triggerSync();
                     if (entry.hasCompleteText() && speechModels.ready()) processRecording(entry, entry.segments);
                 });
             } catch (Exception | OutOfMemoryError error) {
@@ -269,23 +315,25 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             }
         }
     }
-    @Override public void exportChat(String title, String text) {
+    @Override public void shareChat(String title, String text) {
         String name = title == null || title.trim().isEmpty() ? getString(R.string.op_new_recording) : title.trim();
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_export_title)
-                .setItems(new String[]{getString(R.string.op_export_share), getString(R.string.op_export_file)}, (dialog, which) -> {
-                    try {
-                        if (which == 0) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_SUBJECT, name).putExtra(Intent.EXTRA_TEXT, text), null));
-                        else {
-                            exportText = text;
-                            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".txt"), EXPORT);
-                        }
-                    } catch (android.content.ActivityNotFoundException missing) {
-                        message(getString(R.string.op_export_title), getString(R.string.op_export_error));
-                    }
-                })
-                .setNegativeButton(R.string.op_cancel, null).show();
+        try {
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, name).putExtra(Intent.EXTRA_TEXT, text), null));
+        } catch (android.content.ActivityNotFoundException missing) {
+            if (workspace != null) workspace.setExportStatus(getString(R.string.op_export_error), true);
+        }
+    }
+    @Override public void saveChatToFile(String title, String text) {
+        String name = title == null || title.trim().isEmpty() ? getString(R.string.op_new_recording) : title.trim();
+        try {
+            exportText = text;
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".txt"), EXPORT);
+        } catch (android.content.ActivityNotFoundException missing) {
+            exportText = null;
+            if (workspace != null) workspace.setExportStatus(getString(R.string.op_export_error), true);
+        }
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
@@ -307,8 +355,10 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             try (java.io.OutputStream output = getContentResolver().openOutputStream(data.getData())) {
                 if (text == null || output == null) throw new java.io.IOException("No export target");
                 output.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                android.widget.Toast.makeText(this, R.string.op_export_saved, android.widget.Toast.LENGTH_SHORT).show();
-            } catch (Exception error) { message(getString(R.string.op_export_title), getString(R.string.op_export_error)); }
+                if (workspace != null) workspace.setExportStatus(getString(R.string.op_export_saved), false);
+            } catch (Exception error) {
+                if (workspace != null) workspace.setExportStatus(getString(R.string.op_export_error), true);
+            }
             return;
         }
         if (code != IMPORT || result != RESULT_OK || data == null || data.getData() == null || store == null) return;
@@ -353,29 +403,29 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             }
         });
     }
-    @Override public void signOut() {
+    @Override public void confirmSignOut() {
         if (working || importing || recorder != null) {
-            message(getString(R.string.op_operation_active), getString(R.string.op_account_wait));
+            if (workspace != null) workspace.setAccountStatus(getString(R.string.op_account_wait), true);
             return;
         }
-        if (localMode) {
-            new MaterialAlertDialogBuilder(this).setTitle(R.string.op_sign_in_title)
-                    .setMessage(R.string.op_sign_in_detail)
-                    .setPositiveButton(R.string.op_sign_in, (dialog, which) -> returnToLogin())
-                    .setNegativeButton(R.string.op_cancel, null).show();
+        signingOut = true;
+        auth.logout();
+    }
+    @Override public void openLoginScreen() {
+        if (working || importing || recorder != null) {
+            if (workspace != null) workspace.setAccountStatus(getString(R.string.op_account_wait), true);
             return;
         }
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_sign_out_title)
-                .setMessage(R.string.op_sign_out_detail)
-                .setPositiveButton(R.string.op_sign_out, (dialog, which) -> auth.logout()).setNegativeButton(R.string.op_cancel, null).show();
+        returnToLogin();
     }
     @Override public void openRecording(String id) {
         if (recorder != null) return;
         releasePlayer();
         for (RecordingStore.Entry entry : store.list()) if (entry.id.equals(id)) {
             workspace.showTranscript(entry);
-            boolean pending = entry.segments.isEmpty() ? !"no_speech".equals(entry.status) && entry.durationMs > 0
-                    : "speaker_error".equals(entry.status);
+            boolean hasAudio = entry.audioPath != null && !entry.audioPath.isEmpty() && new File(entry.audioPath).isFile();
+            boolean pending = hasAudio && (entry.segments.isEmpty() ? !"no_speech".equals(entry.status) && entry.durationMs > 0
+                    : "speaker_error".equals(entry.status));
             if (pending && !working && !importing && speechModels.ready())
                 processRecording(entry, entry.hasCompleteText() ? entry.segments : null);
             return;
@@ -421,7 +471,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         processRecording(selected, selected.hasCompleteText() ? selected.segments : null);
     }
     private void processRecording(RecordingStore.Entry selected, java.util.List<RecordingStore.Segment> speakerSource) {
-        if (!speechModels.ready()) { offerDownload(selected.id); return; }
+        if (!speechModels.ready()) { workspace.openModelsPage(selected.id); return; }
         RecordingStore.Entry preview = selected.snapshot();
         RecordingStore.Entry entry = selected.snapshot();
         working = true; cancelRequested = false; releasePlayer(); workspace.setBusy(true);
@@ -439,6 +489,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     TranscriptionPipeline.process(this, entry, speechModels.directory, progress,
                             segments -> {
                                 entry.segments = segments;
+                                try { store.save(entry); } catch (Exception ignored) { }
                                 handler.post(() -> {
                                     if (isDestroyed() || cancelRequested) return;
                                     preview.segments = segments;
@@ -453,8 +504,9 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 store.save(entry);
                 java.util.List<RecordingStore.Entry> updated = store.list();
                 handler.post(() -> {
-                    closeProgress(); entries = updated;
+                    working = false; entries = updated;
                     if (!isDestroyed()) { workspace.setBusy(false); render(); workspace.showTranscript(entry); }
+                    triggerSync();
                 });
             } catch (Exception | OutOfMemoryError error) {
                 if (speakerSource != null || !selected.segments.isEmpty()) {
@@ -463,7 +515,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                 entry.status = speakerSource == null ? "failed" : selected.status;
                 try { store.save(entry); } catch (Exception ignored) { }
                 handler.post(() -> {
-                    closeProgress();
+                    working = false;
                     if (!isDestroyed()) {
                         workspace.setBusy(false);
                         entries = store.list();
@@ -476,31 +528,19 @@ public final class RecordingsActivity extends Activity implements RecordingsView
             }
         });
     }
-    @Override public void models() {
-        if (speechModels == null) return;
-        if (recorder != null || working || importing) return;
-        if (speechModels.ready()) {
-            new MaterialAlertDialogBuilder(this).setTitle(R.string.op_models_ready)
-                    .setItems(new String[]{getString(R.string.op_about_models), getString(R.string.op_verify_files), getString(R.string.op_licenses)}, (dialog, which) -> {
-                        if (which == 0) message(getString(R.string.op_on_device), getString(R.string.op_models_detail));
-                        else if (which == 1) { if (!working && !importing) downloadModels(null); }
-                        else showLicenses();
-                    })
-                    .setPositiveButton(R.string.op_close, null).show(); return;
-        }
-        if (working || importing || recorder != null) return;
-        offerDownload(null);
+    @Override public void startModelDownload(String recordingId) {
+        if (speechModels == null || recorder != null || working || importing) return;
+        downloadModels(recordingId);
     }
-    private void offerDownload(String recordingId) {
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.op_enable_transcription)
-                .setMessage(getString(R.string.op_download_detail, speechModels.localizedMb(speechModels.remainingBytes())))
-                .setPositiveButton(speechModels.remainingBytes() < speechModels.totalBytes() ? getString(R.string.op_resume_download) : getString(R.string.op_download_size, speechModels.localizedMb(speechModels.totalBytes())), (dialog, which) -> downloadModels(recordingId))
-                .setNeutralButton(R.string.op_licenses, (dialog, which) -> showLicenses())
-                .setNegativeButton(R.string.op_later, null).show();
+    @Override public void cancelModelDownload() {
+        if (!working) return;
+        cancelJob();
+        if (workspace != null) workspace.setModelDownload(true, true, downloadPercent, getString(R.string.op_cancelling));
     }
     private void downloadModels(String recordingId) {
-        showProgress(getString(R.string.op_downloading_models), getString(R.string.op_connecting));
-        if (modelProgress != null) { modelProgress.setIndeterminate(false); modelProgress.setMax(100); }
+        working = true; cancelRequested = false; downloadPercent = 0; releasePlayer();
+        workspace.setBusy(true);
+        workspace.setModelDownload(true, false, 0, getString(R.string.op_connecting));
         job = submitSpeech(() -> {
             try {
                 long[] last = {0};
@@ -508,54 +548,41 @@ public final class RecordingsActivity extends Activity implements RecordingsView
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - last[0] > 250 || completed == total) {
                         last[0] = now;
-                        updateProgress(getString(R.string.op_download_progress, completed / 1000000, total / 1000000, completed * 100 / total));
+                        int pct = (int) (completed * 100 / Math.max(1L, total));
+                        String detail = getString(R.string.op_download_progress, completed / 1000000, total / 1000000, pct);
                         handler.post(() -> {
-                            if (modelProgress != null) modelProgress.setProgress((int) (completed * 100 / total));
+                            downloadPercent = pct;
+                            if (!cancelRequested && !isDestroyed() && workspace != null)
+                                workspace.setModelDownload(true, false, pct, detail);
                         });
                     }
                 });
                 handler.post(() -> {
-                    closeProgress();
+                    working = false;
                     if (!isDestroyed() && !isFinishing()) {
-                        workspace.setBusy(false); workspace.setModelsReady(true); workspace.setModelStatus(speechModels.storageSummary()); render();
+                        long total = speechModels.totalBytes(), remaining = speechModels.remainingBytes();
+                        workspace.setBusy(false);
+                        workspace.finishModelDownload(true, speechModels.storageSummary(),
+                                speechModels.localizedMb(total), speechModels.localizedMb(remaining), false,
+                                getString(R.string.op_models_downloaded_detail), false);
+                        render();
                         if (recordingId != null) transcribe(recordingId);
-                        else message(getString(R.string.op_models_downloaded), getString(R.string.op_models_downloaded_detail));
                     }
                 });
             } catch (Exception error) {
                 handler.post(() -> {
-                    closeProgress();
+                    working = false;
                     if (!isDestroyed()) {
+                        long total = speechModels.totalBytes(), remaining = speechModels.remainingBytes();
                         workspace.setBusy(false);
-                        workspace.setModelStatus(speechModels.storageSummary());
-                        message(getString(cancelRequested ? R.string.op_download_paused : R.string.op_download_incomplete),
-                                cancelRequested ? getString(R.string.op_download_resume_detail)
-                                        : error.getMessage() == null ? getString(R.string.op_download_error) : error.getMessage());
+                        String detail = cancelRequested ? getString(R.string.op_download_resume_detail)
+                                : error.getMessage() == null ? getString(R.string.op_download_error) : error.getMessage();
+                        workspace.finishModelDownload(speechModels.ready(), speechModels.storageSummary(),
+                                speechModels.localizedMb(total), speechModels.localizedMb(remaining),
+                                remaining < total && remaining > 0, detail, !cancelRequested);
                     }
                 });
             }
-        });
-    }
-    private void showProgress(String title, String initial) {
-        working = true; cancelRequested = false; releasePlayer(); workspace.setBusy(true);
-        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
-        content.setOrientation(android.widget.LinearLayout.VERTICAL);
-        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        content.setPadding(padding, padding, padding, padding);
-        modelProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        modelProgress.setIndeterminate(true);
-        modelProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF202124));
-        modelProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFF202124));
-        content.addView(modelProgress, new android.widget.LinearLayout.LayoutParams(-1, Math.round(6 * getResources().getDisplayMetrics().density)));
-        progressText = new TextView(this); progressText.setText(initial); progressText.setPadding(0, padding, 0, 0);
-        content.addView(progressText);
-        progressDialog = new MaterialAlertDialogBuilder(this).setTitle(title).setView(content)
-                .setCancelable(false).setNegativeButton(R.string.op_cancel_operation, null).create();
-        progressDialog.show();
-        progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
-            progressText.setText(R.string.op_cancelling);
-            progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-            cancelJob();
         });
     }
     private java.util.concurrent.Future<?> submitSpeech(Runnable task) {
@@ -573,42 +600,23 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         Thread running = jobThread; if (running != null) running.interrupt();
     }
     @Override public void cancelTranscription() { cancelJob(); }
-    private void updateProgress(String text) {
-        handler.post(() -> { if (!cancelRequested && !isDestroyed() && progressText != null) progressText.setText(text); });
-    }
-    private void closeProgress() {
-        working = false;
-        if (progressDialog != null) { progressDialog.dismiss(); progressDialog = null; }
-        progressText = null;
-        modelProgress = null;
-    }
-    private void showLicenses() {
-        try {
-            String[] names = {"gigaam-MIT.txt", "nemotron-OpenMDW-1.1.txt", "onnxruntime-MIT.txt", "Apache-2.0.txt"};
-            StringBuilder text = new StringBuilder();
-            for (String name : names) {
-                try (InputStream input = getAssets().open("licenses/" + name)) {
-                    java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-                    byte[] buffer = new byte[4096]; int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                    text.append(new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)).append("\n\n");
-                }
-            }
-            message(getString(R.string.op_model_licenses), text.toString());
-        } catch (Exception error) { message(getString(R.string.op_licenses), "GigaAM: MIT · github.com/salute-developers/GigaAM\nNemotron: OpenMDW-1.1 · openmdw.ai/license/1-1/\nONNX Runtime: MIT · github.com/microsoft/onnxruntime"); }
-    }
     private void message(String title, String message) {
-        if (!isFinishing() && !isDestroyed()) new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton(R.string.op_ok, null).show();
+        if (!isFinishing() && !isDestroyed() && workspace != null) workspace.showBanner(title, message);
     }
     @Override protected void onResume() {
         super.onResume();
         if (overlayAsked && workspace != null) { overlayAsked = false; workspace.refreshSettings(); }
-        if (localMode) return;
-        if (BuildConfig.AUTH_BASE_URL.isEmpty()) { returnToLogin(); return; }
-        if (auth != null && workspace == null) auth.resume();
     }
     @Override protected void onStart() { super.onStart(); RecordingService.appVisible = true; }
-    @Override protected void onStop() { RecordingService.appVisible = false; super.onStop(); }
+    @Override protected void onStop() {
+        RecordingService.appVisible = false;
+        if (recorder != null && active != null && store != null) {
+            active.durationMs = recorder.elapsedMs();
+            lastAutosaveMs = active.durationMs;
+            try { store.save(active); } catch (Exception ignored) { }
+        }
+        super.onStop();
+    }
     @Override protected void onPause() {
         if (recorder != null && !RecordingService.running) finishRecording();
         releasePlayer();
@@ -619,7 +627,7 @@ public final class RecordingsActivity extends Activity implements RecordingsView
         if (recorder != null) finishRecording();
         RecordingService.stop(this);
         handler.removeCallbacks(meter);
-        closeProgress();
+        working = false;
         cancelJob();
         // Rotation/back while draining: preserve the last displayed text and expose retry
         // immediately, even if native inference takes a little longer to unwind.
