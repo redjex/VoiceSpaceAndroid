@@ -12,10 +12,17 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 
 /** In-app pages behind the Settings and Home menu rows, built from the workspace components. */
 final class SettingsPages {
-    static final int COSTS = 1, SUPPORT = 2, APPEARANCE = 3, PRIVACY = 4, FAQ = 5, BACKGROUND = 6;
+    static final int COSTS = 1, SUPPORT = 2, APPEARANCE = 3, PRIVACY = 4, FAQ = 5, BACKGROUND = 6,
+            MODELS = 7, LEGAL = 8, EXPORT = 9, ACCOUNT = 10;
+    private static final String[] LICENSE_FILES = {"gigaam-MIT.txt", "nemotron-OpenMDW-1.1.txt", "onnxruntime-MIT.txt",
+            "Apache-2.0.txt", "lucide.txt", "3dicons-CC0.txt", "fluent-emoji.txt"};
     private final int ACCENT = AppTheme.ACCENT, SURFACE = AppTheme.SURFACE, OFF = AppTheme.OFF, INK = AppTheme.INK, MUTED = AppTheme.MUTED;
     private final RecordingsView view;
     private final Context context;
@@ -36,6 +43,8 @@ final class SettingsPages {
         TextView title = view.pageText(context.getString(which == COSTS ? R.string.ws_api_costs
                 : which == SUPPORT ? R.string.ws_support : which == APPEARANCE ? R.string.ws_appearance
                 : which == PRIVACY ? R.string.ws_privacy : which == BACKGROUND ? R.string.ws_background
+                : which == MODELS ? R.string.ws_models : which == LEGAL ? R.string.set_legal_title
+                : which == EXPORT ? R.string.op_export_title : which == ACCOUNT ? (view.isLocalMode() ? R.string.op_sign_in_title : R.string.ws_account)
                 : R.string.ws_faq_title), 22, INK, true);
         title.setPadding(dp(14), 0, 0, 0); heading(title);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -46,7 +55,9 @@ final class SettingsPages {
         page = target;
         if (which == COSTS) costs(); else if (which == SUPPORT) support();
         else if (which == APPEARANCE) appearance(); else if (which == PRIVACY) privacy();
-        else if (which == BACKGROUND) background(); else faq();
+        else if (which == BACKGROUND) background(); else if (which == MODELS) models();
+        else if (which == LEGAL) legal(); else if (which == EXPORT) export();
+        else if (which == ACCOUNT) account(); else faq();
     }
 
     private void background() {
@@ -95,7 +106,7 @@ final class SettingsPages {
         card(item(icon(R.drawable.figma_support, 10, false), s(R.string.set_support_request), null, false, null));
         section(R.string.set_about);
         card(item(icon(R.drawable.settings_ic_file, 13, true), s(R.string.op_licenses),
-                        s(R.string.set_legal_sub), true, () -> LegalSheet.show(view)),
+                        s(R.string.set_legal_sub), true, () -> view.openPage(LEGAL)),
                 item(icon(R.drawable.settings_ic_info, 13, true), s(R.string.set_version), BuildConfig.VERSION_NAME, true, null));
     }
 
@@ -216,6 +227,207 @@ final class SettingsPages {
     private View modelsRow() {
         return item(icon(R.drawable.settings_ic_download, 13, true), s(R.string.set_models_row),
                 context.getString(R.string.set_models_row_sub, s(R.string.ws_models)), true, view::openModels);
+    }
+
+    private void models() {
+        boolean ready = view.isModelsReady(), downloading = view.isModelDownloading(), cancelling = view.isModelCancelling();
+        LinearLayout hero = column(); hero.setBackground(surface(SURFACE, 40));
+        hero.setPadding(dp(20), dp(18), dp(20), dp(16));
+        LinearLayout top = new LinearLayout(context); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(icon(ready ? R.drawable.settings_ic_check : R.drawable.settings_ic_download, 13, true),
+                new LinearLayout.LayoutParams(dp(50), dp(50)));
+        LinearLayout titles = column(); titles.setPadding(dp(16), 0, 0, 0);
+        TextView head = view.pageText(s(downloading ? R.string.op_downloading_models
+                : ready ? R.string.op_models_ready : R.string.op_enable_transcription), 20, INK, true);
+        heading(head);
+        titles.addView(head);
+        if (!view.modelStorageSummary().isEmpty()) {
+            TextView storage = view.pageText(view.modelStorageSummary(), 14, MUTED, false);
+            storage.setPadding(0, dp(3), 0, 0);
+            titles.addView(storage);
+        }
+        top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        hero.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView desc = view.pageText(ready ? s(R.string.op_models_detail)
+                : context.getString(R.string.op_download_detail, view.modelRemainingText()), 15, MUTED, false);
+        desc.setLineSpacing(0, 1.18f);
+        desc.setPadding(0, dp(14), 0, 0);
+        hero.addView(desc, new LinearLayout.LayoutParams(-1, -2));
+
+        if (downloading) {
+            LinearLayout track = new LinearLayout(context);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            track.setBackground(surface(OFF, 4));
+            track.setClipToOutline(true);
+            int pct = Math.max(0, Math.min(100, view.modelDownloadPercent()));
+            View fill = new View(context); fill.setBackground(surface(ACCENT, 4));
+            View rest = new View(context);
+            track.addView(fill, new LinearLayout.LayoutParams(0, -1, pct));
+            track.addView(rest, new LinearLayout.LayoutParams(0, -1, 100 - pct));
+            LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(-1, dp(8));
+            trackParams.topMargin = dp(16);
+            hero.addView(track, trackParams);
+            TextView progress = view.pageText(cancelling ? s(R.string.op_cancelling) : view.modelDownloadDetail(), 14, MUTED, false);
+            progress.setPadding(0, dp(10), 0, 0);
+            hero.addView(progress, new LinearLayout.LayoutParams(-1, -2));
+
+            MaterialButton cancel = view.pageButton(s(R.string.op_cancel_operation), false);
+            cancel.setBackgroundTintList(ColorStateList.valueOf(OFF));
+            cancel.setMinHeight(dp(56)); cancel.setTextSize(17);
+            cancel.setEnabled(!cancelling); cancel.setAlpha(cancelling ? .45f : 1f);
+            cancel.setOnClickListener(v -> view.triggerModelCancel());
+            LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(-1, -2);
+            btnParams.topMargin = dp(14);
+            hero.addView(cancel, btnParams);
+            view.bindModelProgressViews(fill, rest, progress, cancel);
+        } else {
+            boolean busy = view.isWorkspaceBusy();
+            String label = ready ? s(R.string.op_verify_files)
+                    : view.hasPartialModelDownload() ? s(R.string.op_resume_download)
+                    : context.getString(R.string.op_download_size, view.modelTotalText());
+            MaterialButton action = view.pageButton(label, !ready);
+            if (ready) action.setBackgroundTintList(ColorStateList.valueOf(OFF));
+            action.setMinHeight(dp(60)); action.setTextSize(18);
+            action.setEnabled(!busy); action.setAlpha(busy ? .45f : 1f);
+            action.setOnClickListener(v -> view.triggerModelDownload());
+            LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(-1, -2);
+            btnParams.topMargin = dp(16);
+            hero.addView(action, btnParams);
+            if (busy) {
+                TextView wait = view.pageText(s(R.string.op_wait_processing), 14, MUTED, false);
+                wait.setPadding(dp(4), dp(10), dp(4), 0);
+                hero.addView(wait, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+        String notice = view.modelNotice();
+        if (!notice.isEmpty() && !downloading) {
+            TextView status = view.pageText(notice, 14, view.modelNoticeError() ? 0xFFFF453A : ACCENT, false);
+            status.setLineSpacing(0, 1.18f);
+            status.setPadding(dp(4), dp(12), dp(4), 0);
+            hero.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        }
+        page.addView(hero, new LinearLayout.LayoutParams(-1, -2)); gap(10);
+
+        section(R.string.op_about_models);
+        card(item(icon(R.drawable.settings_ic_device, 13, true), s(R.string.op_on_device),
+                        s(R.string.set_costs_on_device_sub), true, null),
+                item(icon(R.drawable.settings_ic_file, 13, true), s(R.string.op_licenses),
+                        s(R.string.set_legal_sub), true, () -> view.openPage(LEGAL)));
+    }
+
+    private void legal() {
+        legalCard(R.string.set_legal_app_title, context.getString(R.string.set_legal_app_1, BuildConfig.VERSION_NAME),
+                s(R.string.set_legal_app_2), s(R.string.set_legal_app_3));
+        legalCard(R.string.set_legal_data_title, s(R.string.set_legal_data_1), s(R.string.set_legal_data_2),
+                s(R.string.set_legal_data_3), s(R.string.set_legal_data_4), s(R.string.set_legal_data_5),
+                s(R.string.set_legal_data_6));
+        legalCard(R.string.set_legal_models_title, s(R.string.set_legal_models_1), s(R.string.set_legal_models_2),
+                s(R.string.set_legal_models_3), s(R.string.set_legal_models_4));
+        legalCard(R.string.set_legal_parts_title, s(R.string.set_legal_parts_1));
+        StringBuilder texts = new StringBuilder();
+        for (String name : LICENSE_FILES) {
+            try (InputStream input = context.getAssets().open("licenses/" + name)) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096]; int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                if (texts.length() > 0) texts.append("\n\n———\n\n");
+                texts.append(new String(output.toByteArray(), StandardCharsets.UTF_8).trim());
+            } catch (Exception ignored) { }
+        }
+        if (texts.length() > 0) {
+            TextView full = legalCard(R.string.set_legal_texts_title, texts.toString());
+            full.setTextSize(12); full.setTextIsSelectable(true);
+        }
+    }
+
+    private TextView legalCard(int title, String... paragraphs) {
+        LinearLayout card = column(); card.setBackground(surface(SURFACE, 32));
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        TextView head = view.pageText(s(title), 17, INK, true); heading(head);
+        card.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        TextView last = head;
+        for (String paragraph : paragraphs) {
+            last = view.pageText(paragraph, 15, MUTED, false); last.setLineSpacing(0, 1.18f);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.topMargin = dp(8);
+            card.addView(last, params);
+        }
+        page.addView(card, new LinearLayout.LayoutParams(-1, -2)); gap(10);
+        return last;
+    }
+
+    private void export() {
+        LinearLayout summary = column(); summary.setBackground(surface(SURFACE, 40));
+        summary.setPadding(dp(20), dp(18), dp(20), dp(18));
+        LinearLayout top = new LinearLayout(context); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(icon(R.drawable.ic_lucide_upload, 13, true), new LinearLayout.LayoutParams(dp(50), dp(50)));
+        LinearLayout labels = column(); labels.setPadding(dp(16), 0, 0, 0);
+        TextView head = view.pageText(view.exportTitle(), 20, INK, true); heading(head);
+        labels.addView(head);
+        TextView sub = view.pageText(s(R.string.op_export_title), 14, MUTED, false);
+        sub.setPadding(0, dp(3), 0, 0);
+        labels.addView(sub);
+        top.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        summary.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        page.addView(summary, new LinearLayout.LayoutParams(-1, -2)); gap(10);
+
+        card(item(icon(R.drawable.ic_lucide_upload, 13, true), s(R.string.op_export_share),
+                        s(R.string.ws_export_share_sub), true, view::triggerExportShare),
+                item(icon(R.drawable.settings_ic_file, 13, true), s(R.string.op_export_file),
+                        s(R.string.ws_export_file_sub), true, view::triggerExportFile));
+
+        String status = view.exportStatus();
+        if (!status.isEmpty()) {
+            TextView note = view.pageText(status, 14, view.exportStatusError() ? 0xFFFF453A : ACCENT, false);
+            note.setPadding(dp(20), dp(6), dp(20), 0);
+            page.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void account() {
+        boolean local = view.isLocalMode(), busy = view.isWorkspaceBusy();
+        LinearLayout card = column(); card.setBackground(surface(SURFACE, 40));
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        LinearLayout identity = new LinearLayout(context); identity.setGravity(Gravity.CENTER_VERTICAL);
+        AccountAvatarView avatar = new AccountAvatarView(context);
+        avatar.setAccount(view.accountName(), view.accountAvatarUrl());
+        identity.addView(avatar, new LinearLayout.LayoutParams(dp(50), dp(50)));
+        LinearLayout labels = column(); labels.setPadding(dp(14), 0, 0, 0);
+        TextView name = view.pageText(view.accountName(), 20, INK, true); heading(name);
+        labels.addView(name);
+        identity.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(identity, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView detail = view.pageText(s(local ? R.string.op_sign_in_detail : R.string.op_sign_out_detail), 15, MUTED, false);
+        detail.setLineSpacing(0, 1.2f);
+        detail.setPadding(0, dp(14), 0, 0);
+        card.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+
+        MaterialButton confirm = view.pageButton(s(local ? R.string.op_sign_in : R.string.ws_sign_out), local);
+        confirm.setMinHeight(dp(60)); confirm.setTextSize(19);
+        if (!local) { confirm.setBackgroundTintList(ColorStateList.valueOf(0xFFFF453A)); confirm.setTextColor(AppTheme.ON); }
+        confirm.setEnabled(!busy); confirm.setAlpha(busy ? .45f : 1f);
+        confirm.setOnClickListener(v -> view.triggerAccountConfirm());
+        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(-1, -2);
+        confirmParams.topMargin = dp(18);
+        card.addView(confirm, confirmParams);
+
+        MaterialButton cancel = view.pageButton(s(R.string.op_cancel), false);
+        cancel.setBackgroundTintList(ColorStateList.valueOf(OFF));
+        cancel.setMinHeight(dp(54)); cancel.setTextSize(17);
+        cancel.setOnClickListener(v -> view.closePage());
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(-1, -2);
+        cancelParams.topMargin = dp(8);
+        card.addView(cancel, cancelParams);
+
+        String status = busy ? s(R.string.op_account_wait) : view.accountStatus();
+        if (!status.isEmpty()) {
+            TextView note = view.pageText(status, 14, busy || view.accountStatusError() ? 0xFFFF453A : MUTED, false);
+            note.setLineSpacing(0, 1.18f);
+            note.setPadding(dp(4), dp(12), dp(4), 0);
+            card.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        }
+        page.addView(card, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void note(int title, int body) {

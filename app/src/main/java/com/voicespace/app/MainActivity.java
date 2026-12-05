@@ -1,7 +1,6 @@
 package com.voicespace.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
@@ -24,12 +23,18 @@ import android.widget.TextView;
 /** Direct, accessible provider choice. No account is created until auth is configured. */
 public final class MainActivity extends Activity {
     private ConceptBackgroundView background;
+    private AuthClient authClient;
     private AuthController auth;
-    private AlertDialog waitingDialog;
     private boolean accountVisible;
     private boolean selectedGoogle;
     private boolean providerSelected;
+    private boolean returnToWorkspace;
+    private boolean signedOutFlow;
     private Button start;
+    private LinearLayout statusBox;
+    private TextView statusTitle, statusMessage;
+    private Button statusAction;
+    private android.widget.ProgressBar statusProgress;
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(AppLanguage.wrap(base));
@@ -44,7 +49,20 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
-        auth = new AuthController(new AuthClient(this), new AuthController.Listener() {
+        authClient = new AuthClient(this);
+        org.json.JSONObject localState = AuthController.loadLocal(authClient);
+        returnToWorkspace = getIntent().getBooleanExtra("show_login", false);
+        signedOutFlow = getIntent().getBooleanExtra("signed_out", false)
+                || (getSharedPreferences("onboarding", MODE_PRIVATE).getBoolean("signed_out", false)
+                && !AuthController.hasToken(localState));
+        boolean fromOnboarding = getIntent().getBooleanExtra("from_onboarding", false);
+        boolean authReturn = android.content.Intent.ACTION_VIEW.equals(getIntent().getAction());
+        boolean pendingAuth = AuthController.hasPendingAuth(localState);
+        if (!returnToWorkspace && !signedOutFlow && !fromOnboarding && !authReturn && !pendingAuth) {
+            showAccount("");
+            return;
+        }
+        auth = new AuthController(authClient, new AuthController.Listener() {
             @Override public void openBrowser(String url) {
                 try {
                     android.net.Uri target = android.net.Uri.parse(url);
@@ -62,33 +80,25 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public void waiting() {
-                if (isFinishing() || isDestroyed() || waitingDialog != null) return;
-                waitingDialog = new AlertDialog.Builder(MainActivity.this).setTitle(R.string.entry_auth_confirmation)
-                        .setMessage(R.string.entry_auth_browser_message)
-                        .setNegativeButton(R.string.entry_cancel, (dialog, which) -> auth.cancel())
-                        .setCancelable(false).create();
-                waitingDialog.show();
+                if (isFinishing() || isDestroyed()) return;
+                showWaitingStatus();
             }
             @Override public void signedIn(org.json.JSONObject user) {
-                dismissWaiting();
+                clearStatus();
                 auth.prepareHandoff();
                 if (!accountVisible) showAccount(user.optString("name", getString(R.string.app_name)));
             }
             @Override public void signedOut() {
-                dismissWaiting();
+                clearStatus();
                 if (accountVisible) recreate();
                 else showLogin();
             }
             @Override public void error(String code) {
-                dismissWaiting();
                 if (accountVisible && "unauthorized".equals(code)) { recreate(); return; }
-                if ("unauthorized".equals(code) || "storage_error".equals(code)
-                        || "expired".equals(code) || "cancelled".equals(code)
-                        || "invalid_request".equals(code) || "provider_failed".equals(code)) showLogin();
+                showLogin();
                 if ("provider_not_configured".equals(code)) {
-                    new AlertDialog.Builder(MainActivity.this).setTitle(R.string.auth_unavailable_title)
-                            .setMessage(selectedGoogle ? R.string.google_unavailable : R.string.telegram_unavailable)
-                            .setPositiveButton(R.string.ok, null).show();
+                    showErrorStatus(getString(R.string.auth_unavailable_title),
+                            getString(selectedGoogle ? R.string.google_unavailable : R.string.telegram_unavailable), false);
                     return;
                 }
                 int message;
@@ -101,24 +111,12 @@ public final class MainActivity extends Activity {
                     case "storage_error": message = R.string.entry_error_storage; break;
                     default: message = R.string.entry_error_connection;
                 }
-                new AlertDialog.Builder(MainActivity.this).setTitle(R.string.entry_sign_in_failed).setMessage(message)
-                        .setPositiveButton(R.string.entry_retry, (dialog, which) -> {
-                            if (accountVisible) auth.logout();
-                            else if (start == null) auth.restore();
-                            else auth.retry(selectedGoogle ? "google" : "telegram");
-                        })
-                        .setNegativeButton(R.string.entry_close, (dialog, which) -> {
-                            if (start == null) finish();
-                        }).setCancelable(start != null).show();
+                showErrorStatus(getString(R.string.entry_sign_in_failed), getString(message), true);
             }
         });
         configureSystemBars();
-        if (BuildConfig.AUTH_BASE_URL.isEmpty()) { showLogin(); return; }
-        FrameLayout checking = new FrameLayout(this);
-        checking.setBackgroundColor(0xFF1D1D1D);
-        android.widget.ProgressBar progress = new android.widget.ProgressBar(this);
-        checking.addView(progress, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
-        setContentView(checking);
+        showLogin();
+        if (!BuildConfig.AUTH_BASE_URL.isEmpty() && (authReturn || pendingAuth)) showWaitingStatus();
     }
 
     private void showLogin() {
@@ -180,6 +178,48 @@ public final class MainActivity extends Activity {
         actions.addView(provider(true), new LinearLayout.LayoutParams(-1, -2));
         space(actions, 7);
         actions.addView(provider(false), new LinearLayout.LayoutParams(-1, -2));
+        statusBox = column();
+        statusBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        statusBox.setPadding(0, dp(18), 0, 0);
+        statusBox.setVisibility(View.GONE);
+        LinearLayout statusHeader = new LinearLayout(this);
+        statusHeader.setGravity(Gravity.CENTER);
+        statusProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        statusProgress.setIndeterminateTintList(ColorStateList.valueOf(0xFF3AA8FD));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(16), dp(16));
+        progressParams.rightMargin = dp(8);
+        statusHeader.addView(statusProgress, progressParams);
+        statusTitle = new TextView(this);
+        FigmaEntryTypography.apply(statusTitle, 16, 600, 1.15f);
+        statusTitle.setGravity(Gravity.CENTER);
+        statusTitle.setIncludeFontPadding(false);
+        statusHeader.addView(statusTitle, new LinearLayout.LayoutParams(-2, -2));
+        statusBox.addView(statusHeader, new LinearLayout.LayoutParams(-1, -2));
+        statusMessage = new TextView(this);
+        FigmaEntryTypography.apply(statusMessage, 14, 400, 1.25f);
+        statusMessage.setTextColor(0xFFB5B5BC);
+        statusMessage.setGravity(Gravity.CENTER);
+        statusMessage.setIncludeFontPadding(false);
+        statusMessage.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
+        messageParams.topMargin = dp(6);
+        statusBox.addView(statusMessage, messageParams);
+        statusAction = new Button(this);
+        statusAction.setAllCaps(false);
+        statusAction.setTextColor(0xFFF2F2F2);
+        FigmaEntryTypography.apply(statusAction, 16, 600, 0);
+        statusAction.setGravity(Gravity.CENTER);
+        statusAction.setIncludeFontPadding(false);
+        statusAction.setMinHeight(dp(52));
+        statusAction.setMinimumHeight(dp(52));
+        statusAction.setMinWidth(0);
+        statusAction.setStateListAnimator(null);
+        statusAction.setElevation(0);
+        statusAction.setPadding(dp(20), dp(12), dp(20), dp(12));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
+        actionParams.topMargin = dp(14);
+        statusBox.addView(statusAction, actionParams);
+        actions.addView(statusBox, new LinearLayout.LayoutParams(-1, -2));
         page.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int width = Math.min(dp(343), Math.max(0, r - l - page.getPaddingLeft() - page.getPaddingRight()));
@@ -188,12 +228,14 @@ public final class MainActivity extends Activity {
             }
         });
         flexibleSpace(page, 1.5f);
-        LinearLayout dots = new LinearLayout(this);
-        dots.setGravity(Gravity.CENTER);
-        dots.setBackground(shape(0xFF292A2B, 0, 0));
-        EntryNavigation.dots(dots, 2, this::editQuestion);
-        page.addView(dots, new LinearLayout.LayoutParams(-2, -2));
-        space(page, 8);
+        if (!signedOutFlow) {
+            LinearLayout dots = new LinearLayout(this);
+            dots.setGravity(Gravity.CENTER);
+            dots.setBackground(shape(0xFF292A2B, 0, 0));
+            EntryNavigation.dots(dots, 2, this::editQuestion);
+            page.addView(dots, new LinearLayout.LayoutParams(-2, -2));
+            space(page, 8);
+        }
         start = new Button(this);
         start.setText(R.string.entry_start);
         start.setAllCaps(false);
@@ -205,10 +247,9 @@ public final class MainActivity extends Activity {
         start.setPadding(dp(20), dp(16), dp(20), dp(16));
         start.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape(0xFF292A2B, 0, 0), null));
         start.setOnClickListener(v -> {
+            clearStatus();
             if (providerSelected) auth.begin(selectedGoogle ? "google" : "telegram");
-            else new AlertDialog.Builder(this).setTitle(R.string.entry_choose_provider)
-                    .setMessage(R.string.entry_choose_provider_message)
-                    .setPositiveButton(R.string.ok, null).show();
+            else showAccount("");
         });
         page.addView(start, new LinearLayout.LayoutParams(-1, -2));
         if (Build.VERSION.SDK_INT >= 33) {
@@ -262,6 +303,7 @@ public final class MainActivity extends Activity {
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(google ? 0x22808080 : 0x33FFFFFF),
                 surfaces, shape(0xFFFFFFFF, 0, 0)));
         button.setOnClickListener(v -> {
+            clearStatus();
             selectedGoogle = google;
             providerSelected = true;
             auth.begin(google ? "google" : "telegram");
@@ -269,9 +311,15 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+    }
+
     @Override protected void onResume() {
         super.onResume();
-        if (auth != null) auth.resume();
+        if (auth != null && (android.content.Intent.ACTION_VIEW.equals(getIntent().getAction())
+                || AuthController.hasPendingAuth(AuthController.loadLocal(authClient)))) auth.resume();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("selected_google", selectedGoogle);
@@ -284,22 +332,61 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        dismissWaiting();
         if (auth != null) auth.destroy();
         super.onDestroy();
     }
 
-    private void dismissWaiting() {
-        if (waitingDialog != null) { waitingDialog.dismiss(); waitingDialog = null; }
+    private void showWaitingStatus() {
+        if (statusBox == null) return;
+        statusProgress.setVisibility(View.VISIBLE);
+        statusTitle.setTextColor(0xFFFFFFFF);
+        statusTitle.setText(R.string.entry_auth_confirmation);
+        statusMessage.setText(R.string.entry_auth_browser_message);
+        statusAction.setText(R.string.entry_cancel);
+        statusAction.setTextColor(0xFFF2F2F2);
+        statusAction.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),
+                shape(0xFF292A2B, 0xFF424347, 1), shape(0xFFFFFFFF, 0, 0)));
+        statusAction.setVisibility(View.VISIBLE);
+        statusAction.setOnClickListener(v -> auth.cancel());
+        statusBox.setVisibility(View.VISIBLE);
+    }
+
+    private void showErrorStatus(String title, String message, boolean retryable) {
+        if (statusBox == null) return;
+        statusProgress.setVisibility(View.GONE);
+        statusTitle.setTextColor(0xFFFF6B6B);
+        statusTitle.setText(title);
+        statusMessage.setText(message);
+        if (retryable) {
+            statusAction.setText(R.string.entry_retry);
+            statusAction.setTextColor(0xFFFFFFFF);
+            statusAction.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                    shape(0xFF3AA8FD, 0, 0), shape(0xFFFFFFFF, 0, 0)));
+            statusAction.setVisibility(View.VISIBLE);
+            statusAction.setOnClickListener(v -> {
+                clearStatus();
+                auth.retry(selectedGoogle ? "google" : "telegram");
+            });
+        } else {
+            statusAction.setVisibility(View.GONE);
+        }
+        statusBox.setVisibility(View.VISIBLE);
+    }
+
+    private void clearStatus() {
+        if (statusBox != null) statusBox.setVisibility(View.GONE);
     }
 
     private void showAccount(String displayName) {
         accountVisible = true;
+        getSharedPreferences("onboarding", MODE_PRIVATE).edit().putBoolean("signed_out", false).apply();
         startActivity(new android.content.Intent(this, RecordingsActivity.class));
         finish();
     }
 
     private void backToQuestions() {
+        if (signedOutFlow) { finish(); return; }
+        if (returnToWorkspace) { showAccount(""); return; }
         editQuestion(1);
     }
 

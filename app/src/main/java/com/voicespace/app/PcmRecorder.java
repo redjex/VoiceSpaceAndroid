@@ -46,6 +46,7 @@ final class PcmRecorder {
                 output.seek(44);
                 short[] buffer = new short[2048];
                 byte[] bytes = new byte[4096];
+                long lastHeaderSamples = 0;
                 while (running && samples < 16000L * 60 * 60) {
                     int count = audio.read(buffer, 0, buffer.length);
                     if (count < 0) { if (running) throw new IllegalStateException("Microphone read failed: " + count); break; }
@@ -56,6 +57,11 @@ final class PcmRecorder {
                     }
                     output.write(bytes, 0, count * 2); samples += count;
                     amplitude = peak / 32768f;
+                    if (samples - lastHeaderSamples >= 16000L * 5) {
+                        long position = 44 + samples * 2;
+                        output.seek(0); output.write(header(samples * 2)); output.seek(position);
+                        lastHeaderSamples = samples;
+                    }
                 }
                 output.seek(0); output.write(header(samples * 2));
             } catch (Exception error) { failure = error; }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="entry_auth_confirmation">Подтверждение входа</string>
+    <string name="entry_auth_confirmation">Вход не подтверждён</string>
     <string name="entry_auth_browser_message">Завершите вход в браузере и вернитесь в VoiceSpace.</string>
     <string name="entry_cancel">Отменить</string>
     <string name="entry_error_cancelled">Вход отменён. Можно попробовать снова.</string>

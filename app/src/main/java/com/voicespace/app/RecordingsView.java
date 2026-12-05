@@ -21,15 +21,18 @@ public final class RecordingsView extends LinearLayout {
     public interface Actions {
         void record();
         void importAudio();
-        void signOut();
         void openRecording(String id);
         void playRecording(String id, long positionMs);
         void transcribe(String id);
-        void models();
+        default void startModelDownload(String recordingId) { }
+        default void cancelModelDownload() { }
+        default void shareChat(String title, String text) { }
+        default void saveChatToFile(String title, String text) { }
+        default void confirmSignOut() { }
+        default void openLoginScreen() { }
         default void leaveTranscript() { }
         default void cancelTranscription() { }
         default void backgroundAccess(boolean overlay) { }
-        default void exportChat(String title, String text) { }
     }
     private static final int ON = AppTheme.ON;
     private static int ACCENT = AppTheme.ACCENT;
@@ -37,7 +40,7 @@ public final class RecordingsView extends LinearLayout {
             INK = AppTheme.INK, MUTED = AppTheme.MUTED;
     private final Actions actions;
     private String userName;
-    private final boolean fallbackUserName;
+    private boolean fallbackUserName, localMode;
     private final Typeface regular, medium;
     private int settingsReturnTab;
     private int settingsReturnScroll;
@@ -73,6 +76,18 @@ public final class RecordingsView extends LinearLayout {
     private boolean entrance;
     private float glow;
     private int shownSubPage;
+    private boolean modelDownloading, modelCancelling, modelPartial, modelNoticeError;
+    private int modelDownloadPercent;
+    private String modelDownloadDetail = "", modelNotice = "", modelTotalText = "", modelRemainingText = "";
+    private String pendingRecordingId;
+    private View modelFill, modelRest;
+    private TextView modelProgressLabel;
+    private MaterialButton modelCancelButton;
+    private String exportTitle = "", exportBody = "", exportStatus = "";
+    private boolean exportStatusError;
+    private String accountStatus = "";
+    private boolean accountStatusError;
+    private String bannerTitle = "", bannerMessage = "";
 
     public void setAccountAvatarUrl(String url) {
         accountAvatarUrl = url;
@@ -91,7 +106,20 @@ public final class RecordingsView extends LinearLayout {
         setBackgroundColor(android.graphics.Color.TRANSPARENT);
         build();
     }
-    public void setLocalMode(boolean value) { }
+    public void setAccount(String displayName, String url, boolean local) {
+        localMode = local;
+        fallbackUserName = displayName == null || displayName.trim().isEmpty();
+        userName = fallbackUserName ? getContext().getString(R.string.ws_account) : displayName.trim();
+        accountAvatarUrl = url;
+        if (headerAvatar != null) headerAvatar.setAccount(userName, url);
+        if (profileAvatar != null) profileAvatar.setAccount(userName, url);
+        if (tab == 3 && subPage == 0) rebuildKeepingScroll();
+    }
+    public void setLocalMode(boolean value) {
+        if (localMode == value) return;
+        localMode = value;
+        if (tab == 3 && subPage == 0) rebuildKeepingScroll();
+    }
     public void refreshTheme() { rebuildKeepingScroll(); systemBars(); }
     public void setSystemInsets(int top, int bottom) {
         if (insetTop == top && insetBottom == bottom) return;
@@ -99,11 +127,77 @@ public final class RecordingsView extends LinearLayout {
         rebuildKeepingScroll();
     }
     public void refreshLanguage() {
-        if (fallbackUserName) userName = getContext().getString(R.string.ws_account);
+        if (localMode) userName = getContext().getString(R.string.op_local_account);
+        else if (fallbackUserName) userName = getContext().getString(R.string.ws_account);
         rebuildKeepingScroll();
     }
     public void setModelsReady(boolean value) { modelsReady = value; updateControls(); }
     public void setModelStatus(String value) { modelStatus = value == null ? "" : value; updateControls(); }
+    public void setModelSizes(String totalText, String remainingText, boolean partial) {
+        modelTotalText = totalText == null ? "" : totalText;
+        modelRemainingText = remainingText == null ? "" : remainingText;
+        modelPartial = partial;
+        updateControls();
+    }
+    public void openModelsPage(String recordingId) {
+        pendingRecordingId = recordingId;
+        if (!modelDownloading) modelNotice = "";
+        if (subPage == SettingsPages.MODELS) rebuildKeepingScroll();
+        else openPage(SettingsPages.MODELS);
+    }
+    public void setModelDownload(boolean downloading, boolean cancelling, int percent, String detail) {
+        boolean layoutChanged = modelDownloading != downloading || modelCancelling != cancelling;
+        modelDownloading = downloading;
+        modelCancelling = cancelling;
+        modelDownloadPercent = Math.max(0, Math.min(100, percent));
+        modelDownloadDetail = detail == null ? "" : detail;
+        if (downloading) modelNotice = "";
+        if (subPage == SettingsPages.MODELS && !layoutChanged && modelFill != null && modelRest != null && modelProgressLabel != null) {
+            ((LayoutParams) modelFill.getLayoutParams()).weight = modelDownloadPercent;
+            ((LayoutParams) modelRest.getLayoutParams()).weight = 100 - modelDownloadPercent;
+            modelFill.requestLayout();
+            modelProgressLabel.setText(cancelling ? getContext().getString(R.string.op_cancelling) : modelDownloadDetail);
+            if (modelCancelButton != null) {
+                modelCancelButton.setEnabled(!cancelling);
+                modelCancelButton.setAlpha(cancelling ? .45f : 1f);
+            }
+        } else if (subPage == SettingsPages.MODELS) {
+            rebuildKeepingScroll();
+        }
+        updateControls();
+    }
+    public void finishModelDownload(boolean ready, String storageSummary, String totalText, String remainingText,
+            boolean partial, String notice, boolean error) {
+        modelsReady = ready;
+        modelDownloading = false;
+        modelCancelling = false;
+        modelDownloadPercent = ready ? 100 : 0;
+        modelDownloadDetail = "";
+        modelStatus = storageSummary == null ? "" : storageSummary;
+        modelTotalText = totalText == null ? "" : totalText;
+        modelRemainingText = remainingText == null ? "" : remainingText;
+        modelPartial = partial;
+        modelNotice = notice == null ? "" : notice;
+        modelNoticeError = error;
+        if (ready) pendingRecordingId = null;
+        if (subPage == SettingsPages.MODELS) rebuildKeepingScroll();
+        else updateControls();
+    }
+    public void setExportStatus(String status, boolean error) {
+        exportStatus = status == null ? "" : status;
+        exportStatusError = error;
+        if (subPage == SettingsPages.EXPORT) rebuildKeepingScroll();
+    }
+    public void setAccountStatus(String status, boolean error) {
+        accountStatus = status == null ? "" : status;
+        accountStatusError = error;
+        if (subPage == SettingsPages.ACCOUNT) rebuildKeepingScroll();
+    }
+    public void showBanner(String title, String message) {
+        bannerTitle = title == null ? "" : title;
+        bannerMessage = message == null ? "" : message;
+        rebuildKeepingScroll();
+    }
     public void setBusy(boolean value) {
         if (busy == value) return;
         busy = value;
@@ -247,11 +341,11 @@ public final class RecordingsView extends LinearLayout {
         BG = AppTheme.BG; SURFACE = AppTheme.SURFACE; SELECTED = AppTheme.SELECTED; INK = AppTheme.INK; MUTED = AppTheme.MUTED;
         ACCENT = AppTheme.ACCENT;
         if (recordMotion != null) { recordMotion.cancel(); recordMotion = null; }
-        if (tab == 1 || tab == 2) subPage = subParent = 0;
         SettingsPages pages = subPage == 0 ? null : new SettingsPages(this);
         removeAllViews();
         circularRecord = null;
         recordButton = importButton = null;
+        modelFill = modelRest = null; modelProgressLabel = null; modelCancelButton = null;
         clock = state = modelCopy = null; messages = null; shownSegments = 0; shownContent.clear();
         processingDots = null;
         liveArtwork = null;
@@ -296,7 +390,7 @@ public final class RecordingsView extends LinearLayout {
             models.setTextColor(ON); models.setIconTint(ColorStateList.valueOf(ON));
             models.setAlpha(models.isEnabled() ? 1f : .45f);
             models.setOnClickListener(v -> newChat());
-        } else models.setOnClickListener(v -> actions.models());
+        } else models.setOnClickListener(v -> openModelsPage(null));
         models.setMinHeight(dp(46));
         header.addView(models, new LayoutParams(-2, -2));
         if (getResources().getConfiguration().fontScale > 1.3f
@@ -315,6 +409,7 @@ public final class RecordingsView extends LinearLayout {
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         workspace.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         footer = column();
+        if (!bannerTitle.isEmpty() || !bannerMessage.isEmpty()) addBanner();
         if (pages != null) pages.fill(page, subPage); else if (tab == 0) home(); else if (tab == 1) conversation(); else if (tab == 2) library(); else settings();
         if (tab == 1) {
             TextView hint = text(getContext().getString(R.string.ws_live_empty_hint), 18, INK, false);
@@ -377,7 +472,10 @@ public final class RecordingsView extends LinearLayout {
         copy.addView(text(getContext().getString(R.string.ws_transcription_description), 15, MUTED, false));
         gap(copy, 15);
         recordButton = button(getContext().getString(R.string.ws_try), true); recordButton.setTextSize(20);
-        recordButton.setOnClickListener(v -> actions.record());
+        recordButton.setOnClickListener(v -> {
+            if (!modelsReady) openModelsPage(null);
+            else actions.record();
+        });
         recordButton.setMinHeight(dp(60));
         copy.addView(recordButton, new LayoutParams(-1, -2)); hero.addView(copy);
         page.addView(hero, new LayoutParams(-1, -2)); gap(page, 20);
@@ -423,8 +521,73 @@ public final class RecordingsView extends LinearLayout {
         ScrollView target = scroll;
         target.post(() -> target.scrollTo(0, subReturnScroll));
     }
-    void openModels() { actions.models(); }
+    void openModels() { openModelsPage(null); }
+    void openExportPage(String title, String body) {
+        exportTitle = title == null || title.trim().isEmpty() ? getContext().getString(R.string.op_new_recording) : title.trim();
+        exportBody = body == null ? "" : body;
+        exportStatus = "";
+        exportStatusError = false;
+        openPage(SettingsPages.EXPORT);
+    }
+    void openAccountPage() {
+        accountStatus = "";
+        accountStatusError = false;
+        openPage(SettingsPages.ACCOUNT);
+    }
     public void refreshSettings() { rebuildKeepingScroll(); }
+    MaterialButton pageButton(String label, boolean primary) { return button(label, primary); }
+    boolean isModelsReady() { return modelsReady; }
+    boolean isModelDownloading() { return modelDownloading; }
+    boolean isModelCancelling() { return modelCancelling; }
+    int modelDownloadPercent() { return modelDownloadPercent; }
+    String modelDownloadDetail() { return modelDownloadDetail; }
+    String modelNotice() { return modelNotice; }
+    boolean modelNoticeError() { return modelNoticeError; }
+    String modelRemainingText() { return modelRemainingText; }
+    String modelTotalText() { return modelTotalText; }
+    boolean hasPartialModelDownload() { return modelPartial; }
+    String modelStorageSummary() { return modelStatus; }
+    void triggerModelDownload() { actions.startModelDownload(pendingRecordingId); }
+    void triggerModelCancel() { actions.cancelModelDownload(); }
+    void bindModelProgressViews(View fill, View rest, TextView detail, MaterialButton cancel) {
+        modelFill = fill; modelRest = rest; modelProgressLabel = detail; modelCancelButton = cancel;
+    }
+    String exportTitle() { return exportTitle; }
+    String exportStatus() { return exportStatus; }
+    boolean exportStatusError() { return exportStatusError; }
+    void triggerExportShare() { actions.shareChat(exportTitle, exportBody); }
+    void triggerExportFile() { actions.saveChatToFile(exportTitle, exportBody); }
+    boolean isLocalMode() { return localMode; }
+    String accountName() { return userName; }
+    String accountAvatarUrl() { return accountAvatarUrl; }
+    boolean isWorkspaceBusy() { return busy || recording; }
+    String accountStatus() { return accountStatus; }
+    boolean accountStatusError() { return accountStatusError; }
+    void triggerAccountConfirm() {
+        if (localMode) actions.openLoginScreen();
+        else actions.confirmSignOut();
+    }
+    private void addBanner() {
+        LinearLayout card = column(); card.setBackground(surface(SURFACE, 28));
+        card.setPadding(dp(18), dp(14), dp(18), dp(14));
+        if (!bannerTitle.isEmpty()) card.addView(text(bannerTitle, 16, INK, true));
+        if (!bannerMessage.isEmpty()) {
+            TextView body = text(bannerMessage, 14, MUTED, false);
+            body.setLineSpacing(0, 1.18f);
+            if (!bannerTitle.isEmpty()) body.setPadding(0, dp(4), 0, 0);
+            card.addView(body);
+        }
+        MaterialButton ok = button(getContext().getString(R.string.op_ok), false);
+        ok.setBackgroundTintList(ColorStateList.valueOf(AppTheme.OFF));
+        ok.setMinHeight(dp(42)); ok.setTextSize(14);
+        ok.setPadding(dp(18), dp(8), dp(18), dp(8));
+        ok.setOnClickListener(v -> { bannerTitle = ""; bannerMessage = ""; rebuildKeepingScroll(); });
+        LayoutParams okParams = new LayoutParams(-2, -2);
+        okParams.topMargin = dp(10);
+        okParams.gravity = Gravity.END;
+        card.addView(ok, okParams);
+        page.addView(card, new LayoutParams(-1, -2)); gap(page, 12);
+    }
     void toggleBackground(boolean overlay) {
         boolean on = !(overlay ? RecordingService.overlay(getContext()) : RecordingService.enabled(getContext()));
         if (overlay) RecordingService.setOverlay(getContext(), on); else RecordingService.setEnabled(getContext(), on);
@@ -453,7 +616,7 @@ public final class RecordingsView extends LinearLayout {
         profile.addView(identity, new LayoutParams(-1, -2)); gap(profile, 15);
         MaterialButton models = button(getContext().getString(R.string.ws_connect_model), true);
         models.setTextSize(20); models.setMinHeight(dp(60));
-        models.setOnClickListener(v -> actions.models());
+        models.setOnClickListener(v -> openModelsPage(null));
         profile.addView(models, new LayoutParams(-1, -2));
         page.addView(profile, new LayoutParams(-1, -2)); gap(page, 10);
 
@@ -470,12 +633,12 @@ public final class RecordingsView extends LinearLayout {
         settingsDivider(preferences);
         preferences.addView(settingsRow(getContext().getString(R.string.ws_change_language), R.drawable.figma_language, () -> AppLanguage.toggle(getContext())));
         cardEdges(preferences); page.addView(preferences, new LayoutParams(-1, -2)); gap(page, 20);
-        MaterialButton signOut = button(getContext().getString(R.string.ws_sign_out), false);
-        signOut.setMinHeight(dp(60));
-        signOut.setTextSize(20);
-        signOut.setBackgroundTintList(ColorStateList.valueOf(0xFFFF453A)); signOut.setTextColor(ON);
-        signOut.setOnClickListener(v -> actions.signOut());
-        page.addView(signOut, new LayoutParams(-1, -2));
+        MaterialButton accountAction = button(getContext().getString(localMode ? R.string.op_sign_in_title : R.string.ws_sign_out), localMode);
+        accountAction.setMinHeight(dp(60));
+        accountAction.setTextSize(20);
+        if (!localMode) { accountAction.setBackgroundTintList(ColorStateList.valueOf(0xFFFF453A)); accountAction.setTextColor(ON); }
+        accountAction.setOnClickListener(v -> openAccountPage());
+        page.addView(accountAction, new LayoutParams(-1, -2));
     }
     LinearLayout settingsCard() {
         LinearLayout card = column(); card.setBackground(surface(SURFACE, 40));
@@ -556,7 +719,7 @@ public final class RecordingsView extends LinearLayout {
             MaterialButton export = button(getContext().getString(R.string.ws_export_chat), false);
             export.setIconResource(R.drawable.ic_lucide_upload); export.setIconPadding(dp(8));
             export.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-            export.setOnClickListener(v -> actions.exportChat(shown.title, exportHeader(shown) + exportText(shown)));
+            export.setOnClickListener(v -> openExportPage(shown.title, exportHeader(shown) + exportText(shown)));
             gap(page, 5); page.addView(export, new LayoutParams(-1, -2));
         }
         LinearLayout indicator = row();
@@ -913,9 +1076,16 @@ public final class RecordingsView extends LinearLayout {
         if (processingDots != null) processingDots.setVisibility(
                 (recording || busy) && !isRecognitionUnavailable() ? VISIBLE : GONE);
         if (recordButton != null) {
-            recordButton.setEnabled(recording || !busy);
-            recordButton.setText(getContext().getString(recording ? R.string.ws_stop_recording : tab == 0 ? R.string.ws_try : R.string.ws_start_recording));
-            recordButton.setContentDescription(getContext().getString(recording ? R.string.ws_save_recording : R.string.ws_start_recording));
+            boolean downloadAction = tab == 0 && !recording && !modelsReady;
+            recordButton.setEnabled(downloadAction || recording || !busy);
+            String label = recording ? getContext().getString(R.string.ws_stop_recording)
+                    : downloadAction ? (modelDownloading ? getContext().getString(R.string.ws_downloading_progress, modelDownloadPercent)
+                            : modelPartial ? getContext().getString(R.string.op_resume_download)
+                            : getContext().getString(R.string.ws_download_models_action))
+                    : getContext().getString(tab == 0 ? R.string.ws_try : R.string.ws_start_recording);
+            recordButton.setText(label);
+            recordButton.setContentDescription(downloadAction ? label
+                    : getContext().getString(recording ? R.string.ws_save_recording : R.string.ws_start_recording));
             recordButton.setAlpha(recordButton.isEnabled() ? 1f : .45f);
         }
         if (importButton != null) importButton.setEnabled(!recording && !busy);

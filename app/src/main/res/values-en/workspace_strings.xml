@@ -60,4 +60,9 @@
     <string name="ws_processing">Processing…</string>
     <string name="ws_no_text_found">No text found</string>
     <string name="ws_no_text">No transcript</string>
+    <string name="ws_download_models_action">Download models</string>
+    <string name="ws_downloading_progress">Downloading · %1$d%%</string>
+    <string name="ws_export_share_sub">Send to a messenger or another app</string>
+    <string name="ws_export_file_sub">Save the transcript as a text file on this device</string>
+    <string name="ws_models_verify_sub">Check file integrity and download any missing files</string>
 </resources>
